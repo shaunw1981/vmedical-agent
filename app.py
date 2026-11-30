@@ -51,7 +51,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.38.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.39.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -403,7 +403,7 @@ async def reminders_create(request: Request):
     return RedirectResponse("/reminders", status_code=303)
 
 
-@app.post("/reminders/{appt_id}/cancel")
+@app.post("/reminders/{appt_id:int}/cancel")
 def reminders_cancel(request: Request, appt_id: int):
     user, resp = _guard(request, "schedule_reminders")
     if resp:
@@ -413,7 +413,7 @@ def reminders_cancel(request: Request, appt_id: int):
     return RedirectResponse("/reminders", status_code=303)
 
 
-@app.get("/reminders/{appt_id}/edit", response_class=HTMLResponse)
+@app.get("/reminders/{appt_id:int}/edit", response_class=HTMLResponse)
 def reminders_edit_page(request: Request, appt_id: int):
     user, resp = _guard(request, "schedule_reminders")
     if resp:
@@ -424,7 +424,7 @@ def reminders_edit_page(request: Request, appt_id: int):
     return templates.TemplateResponse("reminder_edit.html", _reminders_ctx(request, user, appt=a))
 
 
-@app.post("/reminders/{appt_id}")
+@app.post("/reminders/{appt_id:int}")
 async def reminders_edit_save(request: Request, appt_id: int):
     user, resp = _guard(request, "schedule_reminders")
     if resp:
@@ -483,12 +483,61 @@ def reminders_settings(request: Request, debug: int = 0):
             calendars = ghl.list_calendars(loc)
         except Exception:  # noqa: BLE001 - calendars are optional; ignore load errors
             calendars = []
+    # Per-service message templates (editable wording; independent of GHL).
+    saved = db.all_reminder_templates()
+    msg_templates = []
+    for key, label in config.APPOINTMENT_TYPES:
+        t = reminders.template_for(key)          # saved-over-default, raw placeholders
+        row = saved.get(key)
+        msg_templates.append({
+            "key": key, "label": label, "t": t,
+            "customized": bool(row),
+            "updated_at": (row or {}).get("updated_at", ""),
+            "updated_by": (row or {}).get("updated_by", ""),
+        })
     return templates.TemplateResponse(
         "reminders_settings.html",
         _reminders_ctx(request, user, workflows=workflows, calendars=calendars,
                        wf_error=wf_error, mapping=reminders.get_workflow_map(),
-                       cal_mapping=reminders.get_calendar_map()),
+                       cal_mapping=reminders.get_calendar_map(),
+                       msg_templates=msg_templates),
     )
+
+
+@app.post("/reminders/templates")
+async def reminders_template_save(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    form = await request.form()
+    key = (form.get("type_key") or "").strip()
+    valid = {k for k, _ in config.APPOINTMENT_TYPES}
+    if key not in valid:
+        request.session["reminder_flash"] = {"ok": False, "msg": "Unknown appointment type."}
+        return RedirectResponse("/reminders/settings", status_code=303)
+    label = config.APPOINTMENT_TYPE_LABELS.get(key, key)
+    if (form.get("action") or "").strip() == "reset":
+        db.delete_reminder_template(key)
+        request.session["reminder_flash"] = {"ok": True, "msg": f"“{label}” reset to the default wording."}
+        return RedirectResponse("/reminders/settings", status_code=303)
+
+    def _int(name: str, default: int) -> int:
+        try:
+            return max(0, min(60, int((form.get(name) or "").strip() or default)))
+        except (TypeError, ValueError):
+            return default
+    db.save_reminder_template(
+        type_key=key,
+        lead_days=_int("lead_days", 3),
+        email_subject=(form.get("email_subject") or "").strip(),
+        email_body=(form.get("email_body") or "").strip(),
+        sms_text=(form.get("sms_text") or "").strip(),
+        review_days=_int("review_days", 0),
+        review_body=(form.get("review_body") or "").strip(),
+        updated_by=user["email"],
+    )
+    request.session["reminder_flash"] = {"ok": True, "msg": f"“{label}” reminder wording saved."}
+    return RedirectResponse("/reminders/settings", status_code=303)
 
 
 @app.post("/reminders/settings")

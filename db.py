@@ -1413,6 +1413,12 @@ def save_reminder_template(type_key: str, lead_days: int, email_subject: str,
         )
 
 
+def delete_reminder_template(type_key: str) -> None:
+    """Remove a saved template override so the type falls back to the code default."""
+    with _connect() as conn:
+        conn.execute("DELETE FROM reminder_templates WHERE type_key = ?", (type_key,))
+
+
 def list_appointments(status: Optional[str] = None, limit: int = 200) -> list[dict]:
     """Appointments, soonest upcoming first then past. Optional status filter."""
     query = "SELECT * FROM appointments "

@@ -7,14 +7,68 @@
     <a class="btn ghost" href="/reminders">← Back to reminders</a>
   </div>
   <p class="muted" style="margin:.1rem 0 1.1rem">
-    Link each appointment type to the GoHighLevel workflow that runs its follow-up.
-    When someone schedules that type, the contact is dropped into this workflow.</p>
+    Set the default reminder wording for each service. Staff can still tweak any
+    individual reminder before it sends — this just sets the starting point.</p>
 
   {% if flash %}
   <div class="banner {{ 'ok' if flash.ok }}"
        style="{{ 'background:#dcfce7;border-color:#86efac;color:#166534' if flash.ok }}">
     {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
   {% endif %}
+
+  <!-- ===================== Per-service message templates ===================== -->
+  <div class="card">
+    <h2 style="margin:.1rem 0 .3rem">Reminder wording by service</h2>
+    <p class="muted" style="margin:0 0 .7rem;font-size:.86rem">
+      Use <code>{first_name}</code>, <code>{service}</code>, <code>{date}</code> and
+      <code>{time}</code> — they're filled in automatically for each patient. A service
+      left as <strong>Default</strong> uses the built-in wording; once you save, it shows
+      <strong>Customized</strong>.</p>
+
+    {% for m in msg_templates %}
+    <details class="tpl" {{ 'open' if loop.first }}>
+      <summary>
+        <span class="tpl-name">{{ m.label }}</span>
+        {% if m.customized %}<span class="tag responded">Customized</span>
+        {% else %}<span class="tag">Default</span>{% endif %}
+      </summary>
+      <form method="post" action="/reminders/templates" class="tpl-form">
+        <input type="hidden" name="type_key" value="{{ m.key }}">
+        <div class="field-row">
+          <label class="field" style="max-width:220px"><span>Remind this many days before</span>
+            <input type="number" name="lead_days" min="0" max="60" value="{{ m.t.lead_days }}"></label>
+        </div>
+        <label class="field"><span>Email subject</span>
+          <input type="text" name="email_subject" value="{{ m.t.email_subject }}"></label>
+        <label class="field"><span>Email message</span>
+          <textarea name="email_body" rows="8">{{ m.t.email_body }}</textarea></label>
+        <label class="field"><span>Text message</span>
+          <textarea name="sms_text" rows="3">{{ m.t.sms_text }}</textarea></label>
+        <div class="field-row">
+          <label class="field" style="max-width:260px"><span>Review request (days after, 0 = off)</span>
+            <input type="number" name="review_days" min="0" max="60" value="{{ m.t.review_days }}"></label>
+        </div>
+        <label class="field"><span>Review request message</span>
+          <textarea name="review_body" rows="3">{{ m.t.review_body }}</textarea></label>
+        <div class="tpl-actions">
+          <button class="btn" type="submit" name="action" value="save">Save “{{ m.label }}”</button>
+          {% if m.customized %}
+          <button class="btn ghost" type="submit" name="action" value="reset" formnovalidate
+                  onclick="return confirm('Reset {{ m.label }} back to the default wording?')">Reset to default</button>
+          <span class="muted" style="font-size:.78rem">
+            Last edited {{ m.updated_at[:16].replace('T',' ') }}{% if m.updated_by %} by {{ m.updated_by }}{% endif %}</span>
+          {% endif %}
+        </div>
+      </form>
+    </details>
+    {% endfor %}
+  </div>
+
+  <!-- ===================== GoHighLevel workflow / calendar mapping =========== -->
+  <h2 style="margin:1.6rem 0 .2rem">GoHighLevel follow-up</h2>
+  <p class="muted" style="margin:0 0 .8rem;font-size:.86rem">
+    Optionally link each service to a GoHighLevel workflow (and calendar). When someone
+    schedules that type, the contact is dropped into this workflow.</p>
 
   {% if not reminders_enabled %}
     <div class="card">
@@ -74,4 +128,25 @@
       </form>
     </div>
   {% endif %}
+
+  <style>
+    .tpl{ border:1px solid var(--line); border-radius:10px; margin-top:.6rem; background:var(--surface,#fff); }
+    .tpl > summary{ cursor:pointer; padding:.7rem .9rem; font-weight:700; color:#5E6B51;
+      display:flex; align-items:center; gap:.6rem; list-style:none; }
+    .tpl > summary::-webkit-details-marker{ display:none; }
+    .tpl > summary::before{ content:"▸"; font-size:.8rem; transition:transform .15s; color:var(--muted); }
+    .tpl[open] > summary::before{ transform:rotate(90deg); }
+    .tpl-name{ flex:1; }
+    .tpl-form{ padding:0 .9rem .9rem; border-top:1px solid var(--line); }
+    .tpl-form .field{ display:flex; flex-direction:column; gap:.3rem; margin-top:.6rem; }
+    .tpl-form .field > span{ font-size:.78rem; font-weight:600; color:var(--muted); }
+    .tpl-form input, .tpl-form textarea{ width:100%; box-sizing:border-box; padding:.5rem .65rem;
+      border:1px solid var(--line); border-radius:8px; font:inherit; background:var(--surface,#fff); color:inherit; }
+    .tpl-form textarea{ resize:vertical; }
+    .field-row{ display:flex; gap:.8rem; flex-wrap:wrap; }
+    .tpl-actions{ margin-top:.9rem; display:flex; gap:.7rem; align-items:center; flex-wrap:wrap; }
+    .tag{ font-size:.72rem; font-weight:700; padding:.12rem .5rem; border-radius:999px;
+      background:var(--line); color:var(--muted); }
+    .tag.responded{ background:#dcfce7; color:#166534; }
+  </style>
 {% endblock %}
