@@ -143,29 +143,157 @@ def mapping_complete() -> bool:
 
 
 # --- Editable content (templates live in the dashboard, not GoHighLevel) -----
-def default_template(type_key: str) -> dict:
-    return {
-        "lead_days": 3,
-        "email_subject": "Your {service} appointment at Valley Medical",
+_GENERIC_REVIEW = (
+    "Hi {first_name}, we hope your recent visit to Valley Medical went well! "
+    "If you have a moment, we'd really appreciate a quick review — it helps "
+    "other people find us. Thank you!")
+
+# Fallback used for any type without its own entry below.
+_GENERIC_TEMPLATE = {
+    "lead_days": 3,
+    "email_subject": "Your {service} appointment at Valley Medical — {date}",
+    "email_body": (
+        "Hi {first_name},\n\n"
+        "This is a reminder of your {service} appointment on {date} at {time} "
+        "at Valley Medical.\n\n"
+        "If you need to change your appointment, please give us at least 2 days' "
+        "notice so we can offer the time to someone else.\n\n"
+        "See you soon,\nValley Medical"),
+    "sms_text": (
+        "Hi {first_name}, a reminder from Valley Medical: your {service} appointment is "
+        "{date} at {time}. Please check your email for how to prepare, and call us if you "
+        "need to change it."),
+    "review_days": 0,
+    "review_body": _GENERIC_REVIEW,
+}
+
+# Per-service starting wording. Prep items are logistical only (clothing,
+# lotions, arrival, hydration, rides); clinical/medication guidance is left to
+# the clinic to add in Reminders → Settings. Services inherit review wording,
+# review_days (0 = off) and lead_days from the generic template unless set here.
+_SERVICE_TEMPLATES = {
+    "spa_aesthetics_laser": {
+        "email_subject": "Your {service} appointment at Valley Medical — {date}",
         "email_body": (
             "Hi {first_name},\n\n"
-            "This is a friendly reminder of your {service} appointment on {date} at {time}.\n\n"
-            "Please remember to:\n"
-            "• Bring a pair of shorts\n"
-            "• Avoid lotions or creams on the treatment area that day\n\n"
-            "If you need to change your appointment, please let us know at least 2 days "
-            "ahead so we can offer the time to someone else.\n\n"
+            "This is a reminder of your {service} appointment on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "To get the best results, please:\n"
+            "• Avoid sun exposure, tanning beds and self-tanner for 1–2 weeks beforehand\n"
+            "• Skip retinoids, acids or exfoliating products on the area for 3–5 days before\n"
+            "• Arrive with clean skin — no makeup, lotion or sunscreen on the treatment area\n"
+            "• Let us know ahead of time about any recent sun, new medications or a cold sore\n\n"
+            "If you need to change your appointment, please give us at least 2 days' notice.\n\n"
             "See you soon,\nValley Medical"),
         "sms_text": (
-            "Hi {first_name}, a reminder from Valley Medical: your {service} appointment is "
-            "{date} at {time}. Please check your email for how to prepare, and call us if you "
-            "need to change it."),
-        "review_days": 0,
-        "review_body": (
-            "Hi {first_name}, we hope your recent {service} at Valley Medical went well! "
-            "If you're happy with how things went, would you mind leaving us a quick review? "
-            "It really helps us. Thank you!"),
-    }
+            "Hi {first_name}, reminder from Valley Medical: your {service} appointment is "
+            "{date} at {time}. Please avoid sun/self-tanner beforehand and arrive with clean "
+            "skin — see your email for details. Call us if you need to reschedule."),
+    },
+    "sclerotherapy": {
+        "email_subject": "Your sclerotherapy appointment at Valley Medical — {date}",
+        "email_body": (
+            "Hi {first_name},\n\n"
+            "This is a reminder of your sclerotherapy appointment on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "To prepare, please:\n"
+            "• Wear or bring loose shorts so we can easily reach the treatment area\n"
+            "• Do not put lotion, cream or moisturizer on your legs that day\n"
+            "• Bring your compression stockings if you have a pair — you'll wear compression afterward\n"
+            "• Have something to eat before you come, and plan to walk a little afterward\n\n"
+            "If you need to change your appointment, please give us at least 2 days' notice.\n\n"
+            "See you soon,\nValley Medical"),
+        "sms_text": (
+            "Hi {first_name}, reminder from Valley Medical: your sclerotherapy appointment is "
+            "{date} at {time}. Please bring shorts and your compression stockings, and skip "
+            "lotion on your legs that day. See your email for details."),
+    },
+    "evlt": {
+        "email_subject": "Your EVLT procedure at Valley Medical — {date}",
+        "email_body": (
+            "Hi {first_name},\n\n"
+            "This is a reminder of your EVLT (endovenous laser treatment) on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "To prepare, please:\n"
+            "• Wear comfortable, loose clothing and bring a pair of shorts\n"
+            "• Have a light meal and drink some water before you come\n"
+            "• Bring your compression stockings — you'll need to wear compression afterward\n"
+            "• Do not apply lotion or cream to your legs that day\n"
+            "• Plan to walk after the procedure, and arrange a ride if you'd feel more "
+            "comfortable not driving yourself home\n\n"
+            "If you need to reschedule, please let us know at least 2 days ahead.\n\n"
+            "See you soon,\nValley Medical"),
+        "sms_text": (
+            "Hi {first_name}, reminder from Valley Medical: your EVLT procedure is {date} at "
+            "{time}. Please bring shorts and your compression stockings, eat beforehand, and "
+            "skip lotion on your legs. See your email for full prep."),
+    },
+    "consult_dr_davidson": {
+        "email_subject": "Your consultation with Dr Davidson at Valley Medical — {date}",
+        "email_body": (
+            "Hi {first_name},\n\n"
+            "This is a reminder of your consultation with Dr Davidson on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "To make the most of your visit, please:\n"
+            "• Arrive 10–15 minutes early to complete any paperwork\n"
+            "• Bring a list of your current medications and any referral or health-card information\n"
+            "• Wear or bring loose clothing or shorts so your legs can be examined if needed\n"
+            "• Write down any questions or concerns you'd like to go over\n\n"
+            "If you need to change your appointment, please give us at least 2 days' notice.\n\n"
+            "See you soon,\nValley Medical"),
+        "sms_text": (
+            "Hi {first_name}, reminder from Valley Medical: your consultation with Dr Davidson "
+            "is {date} at {time}. Please arrive 10–15 min early and bring your medication list "
+            "and health-card info. See your email for details."),
+    },
+    "ultrasound": {
+        "lead_days": 2,
+        "email_subject": "Your ultrasound appointment at Valley Medical — {date}",
+        "email_body": (
+            "Hi {first_name},\n\n"
+            "This is a reminder of your ultrasound appointment on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "A few things to help it go smoothly:\n"
+            "• Wear loose, comfortable clothing so we can easily reach your legs\n"
+            "• Avoid putting lotion or cream on your legs that day\n"
+            "• Drink water and stay hydrated beforehand\n"
+            "• Please allow about 45 minutes for the scan\n\n"
+            "There's nothing else you need to do to prepare. If you need to change your "
+            "appointment, please give us at least 2 days' notice.\n\n"
+            "See you soon,\nValley Medical"),
+        "sms_text": (
+            "Hi {first_name}, reminder from Valley Medical: your ultrasound is {date} at {time}. "
+            "Please wear loose clothing, skip lotion on your legs, and stay hydrated. Call us "
+            "if you need to reschedule."),
+    },
+    "compression_brace_fitting": {
+        "lead_days": 2,
+        "email_subject": "Your compression fitting at Valley Medical — {date}",
+        "email_body": (
+            "Hi {first_name},\n\n"
+            "This is a reminder of your compression/brace fitting on {date} at {time} "
+            "at Valley Medical.\n\n"
+            "To get the best fit, please:\n"
+            "• Come with clean, dry legs — no lotion or cream that day\n"
+            "• A morning appointment works best, before any swelling builds up during the day\n"
+            "• Bring any prescription, insurance or coverage information for your garment\n"
+            "• If you have an existing stocking or brace, bring it with you\n\n"
+            "If you need to change your appointment, please give us at least 2 days' notice.\n\n"
+            "See you soon,\nValley Medical"),
+        "sms_text": (
+            "Hi {first_name}, reminder from Valley Medical: your compression fitting is {date} "
+            "at {time}. Please come with clean, dry legs (no lotion) and bring any coverage "
+            "info. See your email for details."),
+    },
+}
+
+
+def default_template(type_key: str) -> dict:
+    """The built-in starting wording for a service (service-specific, with a
+    generic fallback). Returns a fresh dict the caller may mutate."""
+    t = dict(_GENERIC_TEMPLATE)
+    t.update(_SERVICE_TEMPLATES.get(type_key, {}))
+    return t
 
 
 def template_for(type_key: str) -> dict:
