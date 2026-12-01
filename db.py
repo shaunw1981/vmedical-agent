@@ -947,6 +947,222 @@ def count_patients(include_inactive: bool = False) -> int:
         return conn.execute(f"SELECT COUNT(*) FROM patients {where}").fetchone()[0]
 
 
+# --- Duplicate detection + merge --------------------------------------------
+# Every table that points at a patient; a merge moves all of these.
+_PATIENT_CHILD_TABLES = ("appointments", "patient_photos", "patient_notes",
+                         "patient_treatments", "patient_measurements", "patient_documents")
+
+# A few common nickname ↔ formal pairs; prefix/fuzzy matching covers the rest.
+_NICKNAMES = {
+    "pam": "pamela", "cathy": "catherine", "kathy": "katherine", "kate": "katherine",
+    "liz": "elizabeth", "beth": "elizabeth", "betty": "elizabeth", "bob": "robert",
+    "rob": "robert", "bobby": "robert", "bill": "william", "will": "william",
+    "billy": "william", "jim": "james", "jimmy": "james", "mike": "michael",
+    "dave": "david", "tom": "thomas", "tommy": "thomas", "tony": "anthony",
+    "chris": "christopher", "dan": "daniel", "danny": "daniel", "sue": "susan",
+    "deb": "deborah", "debbie": "deborah", "rick": "richard", "dick": "richard",
+    "rich": "richard", "ted": "edward", "ed": "edward", "peggy": "margaret",
+    "meg": "margaret", "maggie": "margaret", "trish": "patricia", "pat": "patricia",
+    "patty": "patricia", "jen": "jennifer", "jenny": "jennifer", "ron": "ronald",
+    "ken": "kenneth", "steve": "stephen", "greg": "gregory", "joe": "joseph",
+    "joey": "joseph", "andy": "andrew", "matt": "matthew", "nick": "nicholas",
+    "sam": "samuel", "charlie": "charles", "chuck": "charles", "fran": "frances",
+    "cindy": "cynthia", "val": "valerie", "vicki": "victoria", "terry": "terrence",
+}
+
+
+def _norm_name(s: str) -> str:
+    import re
+    return re.sub(r"[^a-z]", "", (s or "").lower())
+
+
+def _norm_phone(s: str) -> str:
+    import re
+    d = re.sub(r"\D", "", s or "")
+    return d[-10:] if len(d) >= 10 else d      # last 10 digits, ignore country code
+
+
+def _edit_distance(a: str, b: str) -> int:
+    if a == b:
+        return 0
+    if not a or not b:
+        return max(len(a), len(b))
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        cur = [i]
+        for j, cb in enumerate(b, 1):
+            cur.append(min(prev[j] + 1, cur[-1] + 1, prev[j - 1] + (ca != cb)))
+        prev = cur
+    return prev[-1]
+
+
+def _first_names_match(a: str, b: str) -> bool:
+    """Only called after last names already match, so it can be lenient about
+    typos. Precision isn't critical — a human reviews every pair before merging."""
+    a, b = _norm_name(a), _norm_name(b)
+    if not a or not b:
+        return a == b
+    if a == b:
+        return True
+    if len(a) >= 3 and len(b) >= 3 and (a.startswith(b) or b.startswith(a)):
+        return True                                   # Pam / Pamela
+    na, nb = _NICKNAMES.get(a), _NICKNAMES.get(b)
+    if (na and na == b) or (nb and nb == a) or (na and na == nb):
+        return True                                   # Cathy / Catherine
+    d = _edit_distance(a, b)
+    if d <= 1:
+        return True                                   # Jon/John, Ann/Anne, Cathy/Kathy
+    if d <= 2 and min(len(a), len(b)) >= 5:
+        return True                                   # Corinne/Corrine, Steven/Stephen
+    return False
+
+
+class _Union:
+    def __init__(self): self.p = {}
+    def find(self, x):
+        self.p.setdefault(x, x)
+        while self.p[x] != x:
+            self.p[x] = self.p[self.p[x]]; x = self.p[x]
+        return x
+    def union(self, a, b):
+        self.p[self.find(a)] = self.find(b)
+
+
+def _patient_record_counts(conn, pid: int) -> dict:
+    counts = {}
+    for t in _PATIENT_CHILD_TABLES:
+        counts[t] = conn.execute(
+            f"SELECT COUNT(*) FROM {t} WHERE patient_id = ?", (pid,)).fetchone()[0]
+    counts["photos"] = counts.get("patient_photos", 0)
+    return counts
+
+
+def find_duplicate_candidates(max_groups: int = 300) -> list[dict]:
+    """Group patients that are probably the same person — by shared email or
+    phone, or by a similar last name plus a matching/nickname/typo first name.
+    Returns groups (never auto-merges); each group lists its patients with
+    record counts and a reason, highest-confidence first."""
+    import difflib
+    with _connect() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT id, first_name, last_name, email, phone, headshot_thumb, created_at "
+            "FROM patients WHERE active = 1").fetchall()]
+        uf = _Union()
+        reasons: dict[frozenset, str] = {}
+
+        def mark(a, b, why, strength):
+            uf.union(a, b)
+            key = frozenset((a, b))
+            # keep the strongest reason seen for a pair
+            if key not in reasons or strength > reasons[key][0]:
+                reasons[key] = (strength, why)
+
+        # 1) Exact shared email / phone — high confidence.
+        by_email: dict[str, list] = {}
+        by_phone: dict[str, list] = {}
+        for r in rows:
+            e = (r["email"] or "").strip().lower()
+            if e:
+                by_email.setdefault(e, []).append(r["id"])
+            p = _norm_phone(r["phone"])
+            if len(p) >= 7:
+                by_phone.setdefault(p, []).append(r["id"])
+        for ids in by_email.values():
+            for i in range(1, len(ids)):
+                mark(ids[0], ids[i], "same email", 3)
+        for ids in by_phone.values():
+            for i in range(1, len(ids)):
+                mark(ids[0], ids[i], "same phone", 3)
+
+        # 2) Fuzzy name match, blocked by first letter of the last name to stay fast.
+        blocks: dict[str, list] = {}
+        for r in rows:
+            ln = _norm_name(r["last_name"])
+            if ln:
+                blocks.setdefault(ln[0], []).append(r)
+        for group in blocks.values():
+            for i in range(len(group)):
+                for j in range(i + 1, len(group)):
+                    a, b = group[i], group[j]
+                    la, lb = _norm_name(a["last_name"]), _norm_name(b["last_name"])
+                    if not la or not lb:
+                        continue
+                    last_same = la == lb
+                    last_sim = last_same or difflib.SequenceMatcher(None, la, lb).ratio() >= 0.88
+                    if not last_sim:
+                        continue
+                    if _first_names_match(a["first_name"], b["first_name"]):
+                        why = "same name" if (last_same and _norm_name(a["first_name"]) ==
+                                              _norm_name(b["first_name"])) else "similar name"
+                        mark(a["id"], b["id"], why, 2 if why == "same name" else 1)
+
+        # Assemble connected groups.
+        by_id = {r["id"]: r for r in rows}
+        groups: dict[int, list] = {}
+        for rid in by_id:
+            if rid in uf.p:
+                groups.setdefault(uf.find(rid), []).append(rid)
+        result = []
+        for ids in groups.values():
+            if len(ids) < 2:
+                continue
+            # strongest reason + strength across the group's pairs
+            strength, reason = 1, "similar name"
+            for key, (s, why) in reasons.items():
+                if key <= set(ids) and s >= strength:
+                    strength, reason = s, why
+            members = []
+            for pid in ids:
+                r = by_id[pid]
+                members.append({
+                    "id": pid,
+                    "name": f"{r['first_name']} {r['last_name']}".strip(),
+                    "email": r["email"] or "", "phone": r["phone"] or "",
+                    "has_headshot": bool(r["headshot_thumb"]),
+                    "counts": _patient_record_counts(conn, pid),
+                })
+            # richest record first (sensible default "keep")
+            members.sort(key=lambda m: m["counts"]["photos"] + sum(m["counts"].values()), reverse=True)
+            result.append({"reason": reason, "strength": strength, "patients": members})
+
+        result.sort(key=lambda g: (g["strength"], len(g["patients"])), reverse=True)
+        return result[:max_groups]
+
+
+def merge_patients(keep_id: int, dup_id: int, by: str = "") -> dict:
+    """Move every record from dup_id onto keep_id, fill any blank keep fields
+    from the dup, then delete the dup patient. Returns moved-row counts."""
+    if keep_id == dup_id:
+        raise ValueError("keep and duplicate are the same patient")
+    with _connect() as conn:
+        keep = conn.execute("SELECT * FROM patients WHERE id = ?", (keep_id,)).fetchone()
+        dup = conn.execute("SELECT * FROM patients WHERE id = ?", (dup_id,)).fetchone()
+        if not keep or not dup:
+            raise ValueError("patient not found")
+        keep, dup = dict(keep), dict(dup)
+        moved = {}
+        for t in _PATIENT_CHILD_TABLES:
+            cur = conn.execute(f"UPDATE {t} SET patient_id = ? WHERE patient_id = ?",
+                               (keep_id, dup_id))
+            moved[t] = cur.rowcount
+        # Fill blanks on the kept record from the duplicate.
+        upd = {}
+        for f in ("email", "phone", "dob", "ghl_contact_id", "headshot_path",
+                  "headshot_thumb", "garment_profile"):
+            if not (str(keep.get(f) or "").strip()) and str(dup.get(f) or "").strip():
+                upd[f] = dup[f]
+        kn, dn = (keep.get("notes") or "").strip(), (dup.get("notes") or "").strip()
+        if dn and dn not in kn:
+            upd["notes"] = (kn + "\n" + dn).strip() if kn else dn
+        if upd:
+            cols = ", ".join(f"{k} = ?" for k in upd)
+            conn.execute(f"UPDATE patients SET {cols}, updated_at = ? WHERE id = ?",
+                         (*upd.values(), datetime.now().isoformat(timespec="seconds"), keep_id))
+        conn.execute("DELETE FROM patients WHERE id = ?", (dup_id,))
+        moved["merged_fields"] = list(upd.keys())
+        return moved
+
+
 # --- Photo positions (managed in the backend) --------------------------------
 _POSITION_FIELDS = {"name", "slug", "body_area", "aspect_w", "aspect_h",
                     "guide_image", "sort_order", "active"}

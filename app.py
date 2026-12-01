@@ -51,7 +51,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.40.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.41.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2579,6 +2579,46 @@ def patients_new(request: Request, first_name: str = Form(""), last_name: str = 
         return RedirectResponse("/patients", status_code=303)
     pid = db.create_patient(first_name, last_name, email, phone, dob, notes, created_by=user["email"])
     return RedirectResponse(f"/patients/{pid}", status_code=303)
+
+
+# --- Duplicate finder (registered before /patients/{patient_id}) -------------
+@app.get("/patients/duplicates", response_class=HTMLResponse)
+def patients_duplicates(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    groups = db.find_duplicate_candidates()
+    return templates.TemplateResponse(
+        "patients_duplicates.html",
+        _ctx(request, user, groups=groups,
+             flash=request.session.pop("patients_flash", None)),
+    )
+
+
+@app.post("/patients/merge")
+def patients_merge(request: Request, keep_id: int = Form(...),
+                   dup_ids: list[str] = Form(default=[])):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    ids = [int(x) for x in dup_ids if str(x).strip().isdigit() and int(x) != keep_id]
+    if not ids:
+        request.session["patients_flash"] = {"ok": False, "msg": "Nothing to merge."}
+        return RedirectResponse("/patients/duplicates", status_code=303)
+    keep = db.get_patient(keep_id)
+    moved_total = 0
+    for dup_id in ids:
+        try:
+            moved = db.merge_patients(keep_id, dup_id, by=user["email"])
+            moved_total += sum(v for v in moved.values() if isinstance(v, int))
+        except Exception as exc:  # noqa: BLE001
+            request.session["patients_flash"] = {"ok": False, "msg": f"Merge failed: {exc}"}
+            return RedirectResponse("/patients/duplicates", status_code=303)
+    name = _patient_label(keep) if keep else f"#{keep_id}"
+    request.session["patients_flash"] = {
+        "ok": True,
+        "msg": f"Merged {len(ids)} record(s) into {name} ({moved_total} linked items moved)."}
+    return RedirectResponse("/patients/duplicates", status_code=303)
 
 
 @app.get("/patients/{patient_id}", response_class=HTMLResponse)
