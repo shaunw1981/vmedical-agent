@@ -67,8 +67,17 @@ BASE_TO_SLUG = {
 
 # Service / vein / housekeeping tokens that get appended to a position letter in
 # filenames. Longest-first so "RGSVBAA" is stripped before "RGSV"/"BAA".
-_CODE_SUFFIXES = ("RGSVBAA", "DRGSVBAA", "BEVLT", "RGSV", "LGSV", "BGSV", "GSV",
-                  "EVLT", "UGF", "BAA", "EDITED", "COPY", "JPEG", "JPG", "PNG")
+_CODE_SUFFIXES = (
+    # vein / service codes
+    "RGSVBAA", "DRGSVBAA", "BEVLT", "RGSV", "LGSV", "BGSV", "GSV", "EVLT", "UGF", "BAA",
+    # treatment / stage / sequence tags on a leg position (A/B/C/D are legs
+    # tagged by treatment, confirmed by the clinic): APOST→A, ARF→A, A2ND→A …
+    "IMMEDIATELYPOST", "IMMEDIATELYAFTER", "IMMEDAFTER", "IMMEDIATELY",
+    "SRRFPRIOR", "SRRFPOST", "POSTRF", "RFPRIOR", "RFPOST", "SRRF",
+    "IPLSPOT", "IPL", "SPOT", "RF", "SR",
+    "PRIOR", "POST", "BEFORE", "AFTER", "PRE", "FINAL", "2ND", "3RD", "4TH",
+    # file artifacts
+    "EDITED", "COPY", "JPEG", "JPG", "PNG")
 
 _CODE_RE = re.compile(r"^[A-Z0-9&]{2,6}$")        # trailing name-codes like LGSV, EVLT, UGF
 # Date, then an OPTIONAL separator, then the position token. Optional separator
@@ -97,6 +106,34 @@ def normalize_code(raw: str) -> str | None:
         if s2 != s:
             s, changed = s2, True
     return s if (len(s) == 1 and s.isalpha()) else None
+
+
+# Anatomy keyword in a code → a named classify-later slot (rename/merge later
+# from Photos → Positions). Checked longest/most-specific first.
+_ANATOMY_SLOTS = [
+    ("SKINTAG", "pose-skin",  "Pose Skin"),
+    ("HAND",    "pose-hands", "Pose Hands"),
+    ("HALFFACE", "pose-face", "Pose Face"),
+    ("FACE",    "pose-face",  "Pose Face"),
+    ("CHEEK",   "pose-face",  "Pose Face"),
+    ("NOSE",    "pose-face",  "Pose Face"),
+    ("NECK",    "pose-neck",  "Pose Neck"),
+    ("CHEST",   "pose-chest", "Pose Chest"),
+    ("SHOULDER", "pose-chest", "Pose Chest"),
+    ("BACK",    "pose-back",  "Pose Back"),
+    ("TORSO",   "pose-back",  "Pose Back"),
+    ("SKIN",    "pose-skin",  "Pose Skin"),
+]
+
+
+def anatomy_slot(raw: str) -> tuple[str, str] | None:
+    """If a code names a body area (ANECK, LHAND, HALFFACE, BACKE…), return its
+    (slug, display) classify-later slot; else None."""
+    s = re.sub(r"[^A-Z0-9]", "", (raw or "").upper())
+    for kw, slug, name in _ANATOMY_SLOTS:
+        if kw in s:
+            return slug, name
+    return None
 
 
 def proposed_target(raw: str) -> str:
@@ -384,21 +421,32 @@ def resolve_positions(mapping: dict[str, str]) -> dict[str, dict]:
     return out
 
 
-def classify_later_fill(mapping: dict[str, str], code_counts: dict[str, int]) -> list[str]:
-    """Route every still-undecided code that normalizes to a single, non-leg
-    position letter (E, F, …, L, R, …) to a neutral 'pose-<letter>' slot, so the
-    photos import now and can be renamed later from the positions screen. Odd,
-    multi-character tokens are left alone (they stay skipped). Returns the list
-    of letters that were routed, for logging."""
-    routed: set[str] = set()
+def classify_later_fill(mapping: dict[str, str], code_counts: dict[str, int]) -> dict:
+    """Route every still-undecided code to the best home so the photos import now
+    and can be relabelled later from Photos → Positions:
+      • a body-area code (ANECK, LHAND, HALFFACE…) → a named 'Pose <Area>' slot;
+      • a leg code with a treatment/stage tag (APOST, ARF, A2ND…) → its A–D leg;
+      • a bare non-leg letter (E, F, …) → a neutral 'Pose <Letter>' slot.
+    Truly odd tokens (named people, bare numbers, junk) are left to skip.
+    Returns {'legs':set, 'poses':set, 'areas':set} for logging."""
+    out = {"legs": set(), "poses": set(), "areas": set()}
     for code in code_counts:
-        base = normalize_code(code)
         cur = (mapping.get(code) or "").strip().lower()
-        if cur in ("", "review") and base and len(base) == 1 and base.isalpha() \
-                and base not in BASE_TO_SLUG:
+        if cur not in ("", "review"):
+            continue
+        area = anatomy_slot(code)
+        if area:
+            mapping[code] = area[0]
+            out["areas"].add(area[1])
+            continue
+        base = normalize_code(code)
+        if base in BASE_TO_SLUG:
+            mapping[code] = BASE_TO_SLUG[base]
+            out["legs"].add(base)
+        elif base and len(base) == 1 and base.isalpha():
             mapping[code] = f"pose-{base.lower()}"
-            routed.add(base)
-    return sorted(routed)
+            out["poses"].add(base)
+    return out
 
 
 def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_by: str,
@@ -408,10 +456,16 @@ def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_b
 
     if classify_later:
         routed = classify_later_fill(mapping, code_counts)
-        if routed:
-            print("CLASSIFY-LATER — importing these unlabelled pose letters into "
-                  "neutral 'Pose X' slots (rename them later under Photos → Positions):")
-            print("       " + ", ".join(f"Pose {l}" for l in routed))
+        if any(routed.values()):
+            print("CLASSIFY-LATER routing (rename/merge later under Photos → Positions):")
+            if routed["legs"]:
+                print("       legs (treatment-tagged) folded into A/B/C/D: "
+                      + ", ".join(sorted(routed["legs"])))
+            if routed["areas"]:
+                print("       body-area slots: " + ", ".join(sorted(routed["areas"])))
+            if routed["poses"]:
+                print("       neutral letter slots: "
+                      + ", ".join(f"Pose {l}" for l in sorted(routed["poses"])))
             print()
 
     # Codes with no decision yet (REVIEW / blank / absent) are SKIPPED — loudly —
