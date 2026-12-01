@@ -988,6 +988,12 @@ def update_photo_position(position_id: int, **fields) -> None:
     with _connect() as conn:
         conn.execute(f"UPDATE photo_positions SET {cols} WHERE id = ?",
                      (*sets.values(), position_id))
+        # position_name is denormalized onto each photo; keep it in step so that
+        # renaming a pose (e.g. "Pose E" → "Face – front") relabels its existing
+        # photos in the visit grid without a re-import.
+        if "name" in sets:
+            conn.execute("UPDATE patient_photos SET position_name = ? WHERE position_id = ?",
+                         (sets["name"], position_id))
 
 
 def delete_photo_position(position_id: int) -> None:

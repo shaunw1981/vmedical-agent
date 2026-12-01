@@ -342,9 +342,35 @@ def resolve_positions(mapping: dict[str, str]) -> dict[str, dict]:
     return out
 
 
-def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_by: str) -> None:
+def classify_later_fill(mapping: dict[str, str], code_counts: dict[str, int]) -> list[str]:
+    """Route every still-undecided code that normalizes to a single, non-leg
+    position letter (E, F, …, L, R, …) to a neutral 'pose-<letter>' slot, so the
+    photos import now and can be renamed later from the positions screen. Odd,
+    multi-character tokens are left alone (they stay skipped). Returns the list
+    of letters that were routed, for logging."""
+    routed: set[str] = set()
+    for code in code_counts:
+        base = normalize_code(code)
+        cur = (mapping.get(code) or "").strip().lower()
+        if cur in ("", "review") and base and len(base) == 1 and base.isalpha() \
+                and base not in BASE_TO_SLUG:
+            mapping[code] = f"pose-{base.lower()}"
+            routed.add(base)
+    return sorted(routed)
+
+
+def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_by: str,
+           classify_later: bool = False) -> None:
     manifest = scan(root)
     code_counts = manifest["totals"]["codes"]
+
+    if classify_later:
+        routed = classify_later_fill(mapping, code_counts)
+        if routed:
+            print("CLASSIFY-LATER — importing these unlabelled pose letters into "
+                  "neutral 'Pose X' slots (rename them later under Photos → Positions):")
+            print("       " + ", ".join(f"Pose {l}" for l in routed))
+            print()
 
     # Codes with no decision yet (REVIEW / blank / absent) are SKIPPED — loudly —
     # not fatal. The import is idempotent, so you can label them later and re-run
@@ -567,6 +593,9 @@ def main() -> None:
     ap.add_argument("--map", default=str(MAP_FILE), help="Position-code map JSON (for --commit).")
     ap.add_argument("--only", default="", help="Only patients whose name contains this (a test).")
     ap.add_argument("--limit", type=int, default=0, help="Only the first N patients (a test).")
+    ap.add_argument("--classify-later", action="store_true",
+                    help="Import unlabelled pose letters (E, F, …) into neutral 'Pose X' slots "
+                         "to classify later, instead of skipping them.")
     ap.add_argument("--created-by", default="photo-import")
     args = ap.parse_args()
 
@@ -586,7 +615,8 @@ def main() -> None:
             sys.exit(1)
         doc = json.loads(mp.read_text())
         mapping = doc.get("map", doc)     # accept either the template or a bare {code:target}
-        commit(root, mapping, args.only, args.limit, args.created_by)
+        commit(root, mapping, args.only, args.limit, args.created_by,
+               classify_later=args.classify_later)
         return
 
     # Default: scan.
