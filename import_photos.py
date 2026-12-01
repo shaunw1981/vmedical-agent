@@ -110,9 +110,49 @@ def proposed_target(raw: str) -> str:
 # --------------------------------------------------------------------------- #
 # Parsing
 # --------------------------------------------------------------------------- #
+# Service / treatment / anatomy / stage words that get written into a patient
+# folder name (e.g. "Baker, Mary Sclero", "Avery, Lee Anne RF FAce",
+# "Babcooke, Kathy LGSV Foan"). They describe the photos, not the person, so we
+# strip them (case-insensitive) wherever they appear in the name.
+_NAME_NOISE = {
+    # treatments / services
+    "sclero", "sclerotherapy", "ugf", "evlt", "gsv", "lgsv", "rgsv", "bgsv", "dgsv",
+    "ds", "ua", "rf", "refirme", "ipl", "zo", "visia", "lamprobe", "lv",
+    "foam", "foan", "laser", "vein", "veins", "vasc", "vascular", "tx", "treatment",
+    "treatments", "consult", "consultation",
+    # anatomy
+    "face", "faces", "neck", "neckline", "hand", "hands", "leg", "legs", "feet",
+    "foot", "chest", "back", "shoulder", "shoulders", "torso", "nose", "cheek",
+    "arm", "arms", "skin", "skintag", "skintags", "spot", "spots", "swollen",
+    # clinical descriptors
+    "graft", "biopsy", "lesion", "lesions", "scar", "scars", "wart", "warts",
+    "cyst", "cysts", "rash", "burn", "burns", "ulcer", "ulcers", "keloid",
+    "excision", "removal", "mole", "moles", "tag", "tags", "bruise", "redness",
+    "pigment", "pigmentation", "hyperpigmentation", "hypopigmentation",
+    # stages / misc
+    "before", "after", "post", "prior", "pre", "immediately", "half",
+    "demo", "demographic", "test", "original", "photo", "photos",
+}
+
+
+def _is_noise_token(tok: str) -> bool:
+    """True for service/treatment/anatomy/stage words and bare sequence/age
+    markers (2, 10, 6m, 2w) that aren't part of a person's name."""
+    t = re.sub(r"[^a-z0-9]", "", tok.lower())
+    if not t:
+        return True
+    if t in _NAME_NOISE:
+        return True
+    if re.fullmatch(r"\d+[mwdy]?", t):      # "2", "10", "6m", "2w", "1y"
+        return True
+    return False
+
+
 def parse_patient_folder(name: str) -> tuple[str, str]:
-    """'Aalders, Randall LGSV EVLT' -> ('Randall', 'Aalders'). Returns
-    (first_name, last_name); last is '' if there's no comma."""
+    """'Aalders, Randall LGSV EVLT' -> ('Randall', 'Aalders');
+    'Baker, Mary Sclero' -> ('Mary', 'Baker');
+    'Avery, Lee Anne RF FAce' -> ('Lee Anne', 'Avery').
+    Returns (first_name, last_name); last is '' if there's no comma."""
     name = (name or "").strip()
     if "," in name:
         last, rest = name.split(",", 1)
@@ -120,7 +160,9 @@ def parse_patient_folder(name: str) -> tuple[str, str]:
         last, rest = name, ""
     last = last.strip()
     tokens = rest.strip().split()
-    # Drop trailing ALL-CAPS service/leg codes (LGSV, EVLT, UGF, RGSV, …).
+    # Remove service/treatment/anatomy/stage noise wherever it appears, then drop
+    # any remaining trailing ALL-CAPS codes (unlisted position/treatment tokens).
+    tokens = [t for t in tokens if not _is_noise_token(t)]
     while tokens and _CODE_RE.match(tokens[-1]):
         tokens.pop()
     first = " ".join(tokens).strip()
