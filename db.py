@@ -1183,6 +1183,16 @@ def get_photo_position(position_id: int) -> Optional[dict]:
         return dict(row) if row else None
 
 
+def position_photo_samples() -> dict:
+    """Per position_id: {'count': n, 'sample_photo_id': id} — the newest photo in
+    that position, for a thumbnail preview (used to classify unlabelled poses)."""
+    with _connect() as conn:
+        return {r["position_id"]: {"count": r["c"], "sample_photo_id": r["sid"]}
+                for r in conn.execute(
+                    "SELECT position_id, COUNT(*) AS c, MAX(id) AS sid FROM patient_photos "
+                    "WHERE position_id IS NOT NULL GROUP BY position_id")}
+
+
 def create_photo_position(name: str, slug: str, body_area: str = "leg",
                           aspect_w: int = 3, aspect_h: int = 4,
                           guide_image: str = "", sort_order: int = 0) -> int:

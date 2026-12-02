@@ -14,18 +14,35 @@
     <p class="muted" style="margin:.1rem 0 .2rem">These are the poses the team picks from when taking photos. The order here
       is the order they appear in the dropdown. Upload a <strong>pose guide</strong> image (e.g. your A/B/C/D drawings) and
       it shows as the alignment overlay on the camera.</p>
+    <p class="muted" style="margin:.4rem 0 .2rem;font-size:.86rem">💡 <strong>Classifying imported poses?</strong>
+      Slots named “Pose E”, “Pose Hands”, etc. show a <strong>sample photo</strong> below — look at it, then rename
+      the slot to what it actually is (e.g. “Face — front”). Every photo in that slot re-labels automatically.</p>
   </div>
 
   {% for p in positions %}
-  <div class="card">
+  {% set s = samples.get(p.id) %}
+  <div class="card {{ 'pose-unclassified' if p.name.startswith('Pose ') }}">
     <form method="post" action="/photos/positions/save" enctype="multipart/form-data" class="pos-form">
       <input type="hidden" name="position_id" value="{{ p.id }}">
       <div class="pos-row">
         <div class="pos-guide">
           {% set gurl = p.guide_image if (p.guide_image and p.guide_image.startswith('/static')) else ('/photos/guide/' ~ p.id if p.guide_image and p.guide_image.startswith('stored:') else '') %}
-          {% if gurl %}<img src="{{ gurl }}" alt="guide">{% else %}<div class="pos-noguide">No guide</div>{% endif %}
+          {% if gurl %}<img src="{{ gurl }}" alt="guide"><div class="pos-caption muted">guide</div>
+          {% else %}<div class="pos-noguide">No guide</div>{% endif %}
+        </div>
+        <div class="pos-guide">
+          {% if s and s.sample_photo_id %}
+            <a href="/photos/file/{{ s.sample_photo_id }}" target="_blank" title="Open full size">
+              <img src="/photos/thumb/{{ s.sample_photo_id }}" alt="sample photo"></a>
+            <div class="pos-caption muted">{{ s.count }} photo{{ '' if s.count == 1 else 's' }}</div>
+          {% else %}
+            <div class="pos-noguide">No photos</div>
+          {% endif %}
         </div>
         <div class="pos-fields">
+          {% if p.name.startswith('Pose ') and s and s.count %}
+          <div class="pos-hint">Imported slot — rename it to classify these {{ s.count }} photo{{ '' if s.count == 1 else 's' }}.</div>
+          {% endif %}
           <label class="field"><span>Name</span><input type="text" name="name" value="{{ p.name }}" required></label>
           <div class="pos-mini">
             <label class="field"><span>Body area</span>
@@ -84,6 +101,10 @@
     .pos-guide{ flex:0 0 auto; width:96px; }
     .pos-guide img{ width:96px; height:128px; object-fit:contain; border:1px solid var(--line); border-radius:8px; background:#faf9f6; }
     .pos-noguide{ width:96px; height:128px; border:1px dashed var(--line); border-radius:8px; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:.75rem; }
+    .pos-caption{ font-size:.72rem; text-align:center; margin-top:.2rem; }
+    .pose-unclassified{ border-left:3px solid #d4a72c; }
+    .pos-hint{ font-size:.8rem; color:#854d0e; background:#fef9c3; border:1px solid #fde68a;
+      padding:.35rem .6rem; border-radius:7px; margin-top:.4rem; }
     .pos-fields{ flex:1; min-width:240px; }
     .pos-mini{ display:flex; gap:.6rem; flex-wrap:wrap; align-items:flex-end; }
     .pos-form .field{ display:flex; flex-direction:column; gap:.25rem; margin-top:.5rem; }
