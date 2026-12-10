@@ -155,6 +155,27 @@ def store(patient: dict, position: dict, image_bytes: bytes, taken_by: str = "",
     }
 
 
+def rebuild_thumb(src_rel: str, thumb_rel: str, aspect_w: int = 3, aspect_h: int = 4) -> bool:
+    """Regenerate a thumbnail from an existing standardized (or original) image
+    file. Used by the photo-repair tool to recover a thumbnail whose file went
+    missing while the larger image survives. Returns True on success."""
+    try:
+        src = abs_path(src_rel)
+        if not src.exists():
+            return False
+        img = Image.open(src)
+        img = ImageOps.exif_transpose(img)
+        if img.mode not in ("RGB", "L"):
+            img = img.convert("RGB")
+        img.thumbnail((_THUMB_W, _THUMB_W * aspect_h // aspect_w), Image.LANCZOS)
+        dest = abs_path(thumb_rel)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        img.convert("RGB").save(dest, "JPEG", quality=82)
+        return True
+    except Exception:  # noqa: BLE001
+        return False
+
+
 _HEADSHOT_LONG_EDGE = 900   # px
 _HEADSHOT_THUMB = 240       # px (square avatar)
 

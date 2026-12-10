@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.50.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.51.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3240,7 +3240,15 @@ def photos_thumb(request: Request, photo_id: int):
     ph = db.get_patient_photo(photo_id)
     if not ph:
         return JSONResponse({"error": "not found"}, status_code=404)
-    return _photo_file_response(ph["thumb_path"] or ph["std_path"])
+    # Prefer the thumbnail, but fall back to the full image if the thumb file is
+    # missing, so a lost/!generated thumbnail never shows as a broken image.
+    rel = ph["thumb_path"] or ph["std_path"]
+    try:
+        if rel and not photos_svc.abs_path(rel).exists():
+            rel = ph["std_path"] or ph["orig_path"] or rel
+    except Exception:  # noqa: BLE001
+        pass
+    return _photo_file_response(rel)
 
 
 @app.get("/photos/orig/{photo_id}")
