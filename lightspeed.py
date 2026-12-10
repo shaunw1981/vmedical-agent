@@ -20,7 +20,7 @@ module imports safely in any environment.
 from __future__ import annotations
 
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from typing import Iterator, Optional
 
@@ -37,23 +37,140 @@ class NotConfigured(LightspeedError):
     pass
 
 
+# --- Auth (personal token OR OAuth) ------------------------------------------
+
+def _domain_prefix() -> str:
+    """The retailer subdomain — from env for a personal token, or from the
+    stored OAuth record (set during the connect callback)."""
+    if config.LIGHTSPEED_PERSONAL_TOKEN and config.LIGHTSPEED_DOMAIN_PREFIX:
+        return config.LIGHTSPEED_DOMAIN_PREFIX
+    import db
+    auth = db.get_lightspeed_auth() or {}
+    return (auth.get("domain_prefix") or config.LIGHTSPEED_DOMAIN_PREFIX or "").strip()
+
+
+def _base_url() -> str:
+    prefix = _domain_prefix()
+    if not prefix:
+        raise NotConfigured("No Lightspeed domain prefix (connect the account first).")
+    return f"https://{prefix}.retail.lightspeed.app"
+
+
+def _token_endpoint(prefix: str) -> str:
+    return f"https://{prefix}.retail.lightspeed.app/api/1.0/token"
+
+
+def _access_token() -> str:
+    """A usable bearer token. Personal token if configured; otherwise the stored
+    OAuth access token, refreshed when it's within 60s of expiry."""
+    if config.LIGHTSPEED_PERSONAL_TOKEN:
+        return config.LIGHTSPEED_PERSONAL_TOKEN
+    import db
+    auth = db.get_lightspeed_auth()
+    if not auth or not auth.get("refresh_token"):
+        raise NotConfigured("Lightspeed isn't connected yet — run the connect flow.")
+    if _expired(auth.get("expires_at")):
+        auth = refresh()
+    return auth.get("access_token") or ""
+
+
+def _expired(expires_at: Optional[str]) -> bool:
+    if not expires_at:
+        return True
+    try:
+        exp = datetime.fromisoformat(expires_at)
+    except ValueError:
+        return True
+    if exp.tzinfo is None:
+        exp = exp.replace(tzinfo=timezone.utc)
+    return datetime.now(timezone.utc) >= exp
+
+
+def _store_token_response(prefix: str, data: dict, prev_refresh: str = "") -> dict:
+    """Persist a token response. Keeps the previous refresh token if the
+    response doesn't include a new one."""
+    import db
+    access = data.get("access_token") or ""
+    refresh_tok = data.get("refresh_token") or prev_refresh
+    expires_in = data.get("expires_in")
+    try:
+        secs = int(expires_in) if expires_in is not None else 3600
+    except (TypeError, ValueError):
+        secs = 3600
+    expires_at = (datetime.now(timezone.utc) + timedelta(seconds=max(60, secs) - 60)).isoformat()
+    dp = data.get("domain_prefix") or prefix
+    db.save_lightspeed_auth(dp, access, refresh_tok, expires_at)
+    return db.get_lightspeed_auth() or {}
+
+
+def authorize_url(state: str) -> str:
+    """The URL to send the retailer to, to approve the connection."""
+    if not config.lightspeed_oauth_configured():
+        raise NotConfigured("Set LIGHTSPEED_CLIENT_ID and LIGHTSPEED_CLIENT_SECRET.")
+    params = {
+        "response_type": "code",
+        "client_id": config.LIGHTSPEED_CLIENT_ID,
+        "redirect_uri": config.LIGHTSPEED_REDIRECT_URI,
+        "state": state,
+    }
+    if config.LIGHTSPEED_SCOPES:
+        params["scope"] = config.LIGHTSPEED_SCOPES
+    from urllib.parse import urlencode
+    return f"{config.LIGHTSPEED_AUTH_URL}?{urlencode(params)}"
+
+
+def exchange_code(code: str, domain_prefix: str) -> dict:
+    """Exchange the authorization code for tokens and store them."""
+    if not (code and domain_prefix):
+        raise LightspeedError("Missing code or domain_prefix on the callback.")
+    body = {
+        "code": code,
+        "client_id": config.LIGHTSPEED_CLIENT_ID,
+        "client_secret": config.LIGHTSPEED_CLIENT_SECRET,
+        "grant_type": "authorization_code",
+        "redirect_uri": config.LIGHTSPEED_REDIRECT_URI,
+    }
+    with httpx.Client(timeout=30) as client:
+        r = client.post(_token_endpoint(domain_prefix), data=body)
+    if r.status_code >= 400:
+        raise LightspeedError(f"Token exchange failed: {r.status_code} {(r.text or '')[:300]}")
+    return _store_token_response(domain_prefix, r.json())
+
+
+def refresh() -> dict:
+    """Refresh the OAuth access token using the stored refresh token."""
+    import db
+    auth = db.get_lightspeed_auth()
+    if not auth or not auth.get("refresh_token"):
+        raise NotConfigured("No refresh token stored.")
+    prefix = auth.get("domain_prefix") or config.LIGHTSPEED_DOMAIN_PREFIX
+    body = {
+        "refresh_token": auth["refresh_token"],
+        "client_id": config.LIGHTSPEED_CLIENT_ID,
+        "client_secret": config.LIGHTSPEED_CLIENT_SECRET,
+        "grant_type": "refresh_token",
+    }
+    with httpx.Client(timeout=30) as client:
+        r = client.post(_token_endpoint(prefix), data=body)
+    if r.status_code >= 400:
+        raise LightspeedError(f"Token refresh failed: {r.status_code} {(r.text or '')[:300]}")
+    return _store_token_response(prefix, r.json(), prev_refresh=auth["refresh_token"])
+
+
 # --- Low-level HTTP ----------------------------------------------------------
 
 def _headers() -> dict:
     return {
-        "Authorization": f"Bearer {config.LIGHTSPEED_PERSONAL_TOKEN}",
+        "Authorization": f"Bearer {_access_token()}",
         "Accept": "application/json",
         "Content-Type": "application/json",
     }
 
 
 def _api_url(path: str) -> str:
-    base = config.lightspeed_base_url()
-    if not base:
-        raise NotConfigured("LIGHTSPEED_DOMAIN_PREFIX is not set.")
     ver = config.LIGHTSPEED_API_VERSION
     path = path.lstrip("/")
-    return f"{base}/api/{ver}/{path}"
+    return f"{_base_url()}/api/{ver}/{path}"
 
 
 def _retry_after_seconds(resp: httpx.Response) -> float:

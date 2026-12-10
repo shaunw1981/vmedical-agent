@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.57.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.58.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3286,6 +3286,75 @@ def insurance_delete(request: Request, cid: int):
     db.delete_insurance_claim(cid)
     request.session["insurance_flash"] = {"ok": True, "msg": "Claim removed."}
     return RedirectResponse("/insurance", status_code=303)
+
+
+import lightspeed as lightspeed_svc
+
+
+@app.get("/admin/lightspeed", response_class=HTMLResponse)
+def lightspeed_admin(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    auth = db.get_lightspeed_auth()
+    return templates.TemplateResponse("lightspeed_admin.html", _ctx(
+        request, user,
+        oauth_configured=config.lightspeed_oauth_configured(),
+        connected=config.lightspeed_enabled(),
+        auth=auth,
+        redirect_uri=config.LIGHTSPEED_REDIRECT_URI,
+        sales_count=db.count_lightspeed_sales(),
+        unmatched_count=len(db.list_unmatched_sales(limit=100000)),
+        sync_state=db.lightspeed_sync_status(),
+        flash=request.session.pop("lightspeed_flash", None)))
+
+
+@app.get("/admin/lightspeed/connect")
+def lightspeed_connect(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    if not config.lightspeed_oauth_configured():
+        request.session["lightspeed_flash"] = {"ok": False,
+            "msg": "Set LIGHTSPEED_CLIENT_ID and LIGHTSPEED_CLIENT_SECRET first."}
+        return RedirectResponse("/admin/lightspeed", status_code=303)
+    import secrets
+    state = secrets.token_urlsafe(24)
+    request.session["ls_oauth_state"] = state
+    return RedirectResponse(lightspeed_svc.authorize_url(state), status_code=303)
+
+
+@app.get("/admin/lightspeed/callback")
+def lightspeed_callback(request: Request, code: str = "", state: str = "",
+                        domain_prefix: str = "", error: str = ""):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    expected = request.session.pop("ls_oauth_state", None)
+    if error:
+        request.session["lightspeed_flash"] = {"ok": False, "msg": f"Lightspeed declined: {error}"}
+        return RedirectResponse("/admin/lightspeed", status_code=303)
+    if not state or state != expected:
+        request.session["lightspeed_flash"] = {"ok": False,
+            "msg": "Connection check failed (state mismatch). Please try connecting again."}
+        return RedirectResponse("/admin/lightspeed", status_code=303)
+    try:
+        lightspeed_svc.exchange_code(code, domain_prefix)
+        request.session["lightspeed_flash"] = {"ok": True,
+            "msg": f"Connected to Lightspeed ({domain_prefix}). You can run a sync now."}
+    except lightspeed_svc.LightspeedError as e:
+        request.session["lightspeed_flash"] = {"ok": False, "msg": f"Couldn't connect: {e}"}
+    return RedirectResponse("/admin/lightspeed", status_code=303)
+
+
+@app.post("/admin/lightspeed/disconnect")
+def lightspeed_disconnect(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    db.clear_lightspeed_auth()
+    request.session["lightspeed_flash"] = {"ok": True, "msg": "Disconnected from Lightspeed."}
+    return RedirectResponse("/admin/lightspeed", status_code=303)
 
 
 @app.get("/insurance/settings", response_class=HTMLResponse)

@@ -164,6 +164,18 @@ LIGHTSPEED_DOMAIN_PREFIX = os.environ.get("LIGHTSPEED_DOMAIN_PREFIX", "").strip(
 LIGHTSPEED_PERSONAL_TOKEN = os.environ.get("LIGHTSPEED_PERSONAL_TOKEN", "").strip()
 LIGHTSPEED_API_VERSION = os.environ.get("LIGHTSPEED_API_VERSION", "2.0").strip() or "2.0"
 LIGHTSPEED_WEBHOOK_SECRET = os.environ.get("LIGHTSPEED_WEBHOOK_SECRET", "").strip()
+
+# OAuth 2.0 (the route for Core-plan retailers — personal tokens are Plus-only).
+# Register an app in the Lightspeed developer portal to get these; the redirect
+# URI must match what you set there (defaults to this dashboard's callback).
+LIGHTSPEED_CLIENT_ID = os.environ.get("LIGHTSPEED_CLIENT_ID", "").strip()
+LIGHTSPEED_CLIENT_SECRET = os.environ.get("LIGHTSPEED_CLIENT_SECRET", "").strip()
+LIGHTSPEED_REDIRECT_URI = (os.environ.get("LIGHTSPEED_REDIRECT_URI", "").strip()
+                           or f"{BASE_URL}/admin/lightspeed/callback")
+LIGHTSPEED_AUTH_URL = os.environ.get(
+    "LIGHTSPEED_AUTH_URL", "https://secure.retail.lightspeed.app/connect").strip()
+# Space-separated OAuth scopes to request (leave blank to use the app's default).
+LIGHTSPEED_SCOPES = os.environ.get("LIGHTSPEED_SCOPES", "").strip()
 # Page size for list calls (X-Series max is 200).
 try:
     LIGHTSPEED_PAGE_SIZE = min(200, max(1, int(os.environ.get("LIGHTSPEED_PAGE_SIZE", "200"))))
@@ -178,9 +190,25 @@ def lightspeed_base_url() -> str:
     return f"https://{LIGHTSPEED_DOMAIN_PREFIX}.retail.lightspeed.app"
 
 
+def lightspeed_oauth_configured() -> bool:
+    """True once the OAuth app credentials are set (connection still needs the
+    one-time authorize step that stores tokens)."""
+    return bool(LIGHTSPEED_CLIENT_ID and LIGHTSPEED_CLIENT_SECRET)
+
+
 def lightspeed_enabled() -> bool:
-    """True once a subdomain and a personal token are configured."""
-    return bool(LIGHTSPEED_DOMAIN_PREFIX and LIGHTSPEED_PERSONAL_TOKEN)
+    """True once we can authenticate: either a personal token (Plus plan) or an
+    OAuth app whose tokens have been stored by the connect flow."""
+    if LIGHTSPEED_DOMAIN_PREFIX and LIGHTSPEED_PERSONAL_TOKEN:
+        return True
+    if lightspeed_oauth_configured():
+        try:
+            import db
+            auth = db.get_lightspeed_auth()
+            return bool(auth and auth.get("refresh_token"))
+        except Exception:  # noqa: BLE001
+            return False
+    return False
 
 
 # --- Charlie (the AI assistant) ----------------------------------------------

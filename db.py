@@ -435,6 +435,18 @@ def init_db() -> None:
                 last_sync_at  TEXT
             );
 
+            -- OAuth tokens for the Lightspeed connection (single row). The
+            -- refresh token is long-lived (may rotate on refresh); the access
+            -- token is short-lived and refreshed as needed.
+            CREATE TABLE IF NOT EXISTS lightspeed_auth (
+                id            INTEGER PRIMARY KEY CHECK (id = 1),
+                domain_prefix TEXT,
+                access_token  TEXT,
+                refresh_token TEXT,
+                expires_at    TEXT,                  -- ISO timestamp
+                updated_at    TEXT
+            );
+
             -- The provider dropdown for claims (and the compression billing
             -- header). Seeded from the spreadsheet's codes; editable in Settings.
             CREATE TABLE IF NOT EXISTS insurance_providers (
@@ -1954,6 +1966,30 @@ def set_sync_cursor(entity: str, cursor: str) -> None:
 def lightspeed_sync_status() -> list[dict]:
     with _connect() as conn:
         return [dict(r) for r in conn.execute("SELECT * FROM lightspeed_sync_state")]
+
+
+def get_lightspeed_auth() -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM lightspeed_auth WHERE id = 1").fetchone()
+        return dict(row) if row else None
+
+
+def save_lightspeed_auth(domain_prefix: str, access_token: str, refresh_token: str,
+                         expires_at: str) -> None:
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO lightspeed_auth (id, domain_prefix, access_token, refresh_token, "
+            "expires_at, updated_at) VALUES (1, ?, ?, ?, ?, ?) "
+            "ON CONFLICT(id) DO UPDATE SET domain_prefix=excluded.domain_prefix, "
+            "access_token=excluded.access_token, refresh_token=excluded.refresh_token, "
+            "expires_at=excluded.expires_at, updated_at=excluded.updated_at",
+            (domain_prefix, access_token, refresh_token, expires_at, now))
+
+
+def clear_lightspeed_auth() -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM lightspeed_auth WHERE id = 1")
 
 
 # --- Charlie learnings (review-then-learn queue) -----------------------------

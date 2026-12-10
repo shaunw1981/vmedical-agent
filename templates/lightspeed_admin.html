@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Lightspeed · Valley Medical{% endblock %}
+{% block nav %}home{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 style="margin:0">Lightspeed (POS)</h1>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1.1rem">Connect Valley Medical's Lightspeed X-Series
+    point-of-sale so client purchase history flows into the patient records.</p>
+
+  {% if flash %}
+  <div class="banner" style="{{ 'background:#dcfce7;border-color:#86efac;color:#166534' if flash.ok else 'background:#fee2e2;border-color:#fca5a5;color:#991b1b' }}">
+    {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">Connection</h2>
+
+    {% if connected %}
+      <p style="margin:.2rem 0"><span class="tag responded">Connected</span>
+        {% if auth and auth.domain_prefix %}<span class="muted">{{ auth.domain_prefix }}.retail.lightspeed.app</span>{% endif %}</p>
+      <ul class="muted" style="font-size:.9rem;line-height:1.6;margin:.4rem 0 .8rem;padding-left:1.1rem">
+        <li>Sales on file: <b>{{ sales_count }}</b>{% if unmatched_count %} · unmatched to a patient: <b>{{ unmatched_count }}</b>{% endif %}</li>
+        {% for s in sync_state %}<li>Last {{ s.entity }} sync: {{ s.last_sync_at or '—' }}</li>{% endfor %}
+      </ul>
+      <form method="post" action="/admin/lightspeed/disconnect"
+            onsubmit="return confirm('Disconnect Lightspeed? Stored purchase history stays; syncing stops until reconnected.')">
+        <button class="btn ghost" type="submit">Disconnect</button>
+      </form>
+    {% elif oauth_configured %}
+      <p style="margin:.2rem 0"><span class="tag new">Not connected</span></p>
+      <p class="muted" style="font-size:.9rem;margin:.3rem 0 .8rem">Click connect, approve access in Lightspeed,
+        and you'll be returned here. You need to be signed in to the Lightspeed account you want to link.</p>
+      <a class="btn" href="/admin/lightspeed/connect">Connect Lightspeed</a>
+    {% else %}
+      <p style="margin:.2rem 0"><span class="tag new">Not configured</span></p>
+      <p class="muted" style="font-size:.9rem;margin:.3rem 0 0">Add the OAuth app credentials to the server's
+        <code>.env</code> and restart, then this page will show a Connect button:</p>
+      <pre style="background:#f3f5ef;border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;font-size:.82rem;overflow:auto">LIGHTSPEED_CLIENT_ID=...
+LIGHTSPEED_CLIENT_SECRET=...</pre>
+    {% endif %}
+  </div>
+
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1.05rem;margin:0 0 .4rem;color:#5E6B51">Developer portal setup</h2>
+    <p class="muted" style="font-size:.9rem;margin:.1rem 0 .5rem">When registering the app in the Lightspeed
+      developer portal, use this exact <b>redirect / callback URL</b> (it must match character-for-character):</p>
+    <pre style="background:#f3f5ef;border:1px solid var(--line);border-radius:8px;padding:.7rem .9rem;font-size:.82rem;overflow:auto">{{ redirect_uri }}</pre>
+    <p class="muted" style="font-size:.85rem;margin:.5rem 0 0">A mismatch here is the most common cause of an
+      "unable to connect application" error.</p>
+  </div>
+{% endblock %}
