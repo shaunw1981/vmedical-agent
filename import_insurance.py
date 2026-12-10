@@ -7,24 +7,49 @@ a patient record by name where possible. Claims that don't match a patient are
 still imported — they just aren't linked (the Insurance page shows the name).
 
 Run it on the machine that holds data/app.db (the clinic Mac), from the app
-directory with the app's virtualenv. Put insurance_claims_2026.json in the same
-folder first.
+directory with the app's virtualenv. You don't need to move the data file —
+the importer finds insurance_claims_2026.json automatically if it's anywhere
+obvious (this folder, your Downloads, or your Desktop):
 
     cd ~/vmedical-agent
     .venv/bin/python import_insurance.py                      # preview
     .venv/bin/python import_insurance.py --apply              # import
-    .venv/bin/python import_insurance.py --file other.json --apply
+    .venv/bin/python import_insurance.py --file /path/to.json --apply
 
 Idempotent: a claim already present (same patient, date, amount, provider and
 reference) is skipped, so re-running won't duplicate.
 """
+import glob
 import json
+import os
 import re
 import sys
 
+DATA_NAME = "insurance_claims_2026.json"
+
 import db
 
-DEFAULT_FILE = "insurance_claims_2026.json"
+
+def _find_data_file() -> str:
+    """Locate the claims JSON without the user having to move it: check this
+    folder, then the usual download/desktop spots, newest match first."""
+    home = os.path.expanduser("~")
+    search = [".", home,
+              os.path.join(home, "Downloads"), os.path.join(home, "Desktop"),
+              os.path.dirname(os.path.abspath(__file__))]
+    hits = []
+    for d in search:
+        hits += glob.glob(os.path.join(d, DATA_NAME))
+        hits += glob.glob(os.path.join(d, "insurance_claims*.json"))
+        hits += glob.glob(os.path.join(d, "*insurance_claims*2026*.json"))
+    # de-dupe, keep newest by mtime
+    seen, uniq = set(), []
+    for h in hits:
+        rp = os.path.realpath(h)
+        if rp not in seen and os.path.isfile(rp):
+            seen.add(rp); uniq.append(rp)
+    uniq.sort(key=lambda p: os.path.getmtime(p), reverse=True)
+    return uniq[0] if uniq else ""
 
 
 def _split_name(full: str):
@@ -52,10 +77,18 @@ def _already_there(c: dict) -> bool:
 
 
 def main(path: str, apply: bool) -> int:
+    if not path:
+        path = _find_data_file()
+    if not path:
+        print("Couldn't find the claims file (insurance_claims_2026.json).\n"
+              "Save it from the Claude app, then re-run — or pass --file <path>.\n"
+              "Looked in: this folder, ~/Downloads, ~/Desktop, and your home folder.")
+        return 1
+    print(f"Using data file: {path}")
     try:
         payload = json.load(open(path))
     except FileNotFoundError:
-        print(f"Can't find {path}. Put the JSON file here or pass --file <path>.")
+        print(f"Can't find {path}. Pass --file <path> with the correct location.")
         return 1
     claims = payload.get("claims", payload if isinstance(payload, list) else [])
     print(f"Claims in file: {len(claims)}")
@@ -101,7 +134,7 @@ def main(path: str, apply: bool) -> int:
 
 if __name__ == "__main__":
     args = sys.argv[1:]
-    path = DEFAULT_FILE
+    path = ""
     if "--file" in args:
         path = args[args.index("--file") + 1]
     sys.exit(main(path, apply="--apply" in args))
