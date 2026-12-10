@@ -56,7 +56,7 @@
           <input type="text" inputmode="decimal" name="total" id="f_total" value="{{ (m.total or m.billed) or '' if m else '' }}"></label>
         <label class="mf-field"><span>Co-Pay ($)</span>
           <input type="text" inputmode="decimal" name="copay" id="f_copay" value="{{ m.copay or '' if m else '' }}"></label>
-        <label class="mf-field"><span>PC ($)</span>
+        <label class="mf-field"><span title="Professional Courtesy discount">PC ($)</span>
           <input type="text" inputmode="decimal" name="pc" id="f_pc" value="{{ m.pc or '' if m else '' }}"></label>
         <label class="mf-field"><span>Insurance claim (remainder)</span>
           <input type="text" id="f_remainder" class="mf-readonly" readonly placeholder="Total − Co-Pay − PC"></label>

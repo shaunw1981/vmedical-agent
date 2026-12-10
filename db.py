@@ -356,7 +356,7 @@ def init_db() -> None:
                 billed        TEXT,             -- legacy single "Billed" amount
                 total         TEXT,             -- total charged
                 copay         TEXT,             -- patient co-pay portion
-                pc            TEXT,             -- PC (patient-collected) portion
+                pc            TEXT,             -- PC (Professional Courtesy) discount
                 paid_in_full  INTEGER NOT NULL DEFAULT 0,
                 mail_when_in  INTEGER NOT NULL DEFAULT 0,
                 mailed_out    INTEGER NOT NULL DEFAULT 0,
