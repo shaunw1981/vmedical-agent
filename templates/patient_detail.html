@@ -144,6 +144,59 @@
     {% endif %}
   </div>
 
+  {# ---- BMI (from the Dion Davidson questionnaire) ---- #}
+  {% if patient_bmi %}
+  <div class="card" id="bmi">
+    <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:.5rem">
+      <h2 style="font-size:1.1rem;margin:0;color:#5E6B51">Body Mass Index</h2>
+      <a class="muted" style="font-size:.78rem" href="/patients/{{ patient.id }}/questionnaires/{{ patient_bmi.qid }}" target="_blank" rel="noopener">
+        from Dion Davidson questionnaire{% if patient_bmi.submitted_at %} · {{ patient_bmi.submitted_at[:10] }}{% endif %} ↗</a>
+    </div>
+    {% if patient_bmi.result %}{% set r = patient_bmi.result %}
+    <div class="bmi-top">
+      <div class="bmi-num">{{ r.bmi }}<span>kg/m²</span></div>
+      <span class="bmi-badge" style="color:{{ r.color }};border:1.5px solid {{ r.color }}">{{ r.category }}</span>
+    </div>
+    <div class="bmi-gauge">
+      <div class="seg" style="width:14%;background:#d1495b"></div>
+      <div class="seg" style="width:26%;background:#2e7d32"></div>
+      <div class="seg" style="width:20%;background:#d9a400"></div>
+      <div class="seg" style="width:40%;background:#c0392b"></div>
+      <div class="bmi-marker" style="left:{{ r.marker_pct }}%"></div>
+    </div>
+    <div class="bmi-scale">
+      <span style="left:0;transform:none">15</span>
+      <span style="left:14%">18.5</span>
+      <span style="left:40%">25</span>
+      <span style="left:60%">30</span>
+      <span style="left:auto;right:0;transform:none">40</span>
+    </div>
+    <ul class="bmi-facts">
+      <li>Healthy BMI range: 18.5 – 24.9 kg/m²</li>
+      <li>Healthy weight for this height: {{ r.healthy_lbs[0] }}–{{ r.healthy_lbs[1] }} lbs ({{ r.healthy_kg[0] }}–{{ r.healthy_kg[1] }} kg)</li>
+      <li>From the questionnaire — height “{{ patient_bmi.height_raw }}”, weight “{{ patient_bmi.weight_raw }}” (read as {{ r.height_cm }} cm, {{ r.weight_kg }} kg)</li>
+    </ul>
+    {% else %}
+    <p class="muted" style="margin:.5rem 0 0">Height (“{{ patient_bmi.height_raw or '—' }}”) and weight
+      (“{{ patient_bmi.weight_raw or '—' }}”) are on file, but the units couldn't be read to calculate BMI
+      automatically. <a href="/patients/{{ patient.id }}/questionnaires/{{ patient_bmi.qid }}" target="_blank" rel="noopener">View the questionnaire</a>.</p>
+    {% endif %}
+  </div>
+  <style>
+    #bmi .bmi-top{ display:flex; align-items:center; gap:.8rem; margin:.7rem 0 .2rem; }
+    #bmi .bmi-num{ font-size:1.9rem; font-weight:800; line-height:1; }
+    #bmi .bmi-num span{ font-size:.82rem; font-weight:600; color:var(--muted); margin-left:.25rem; }
+    #bmi .bmi-badge{ font-weight:700; padding:.22rem .7rem; border-radius:999px; font-size:.85rem; }
+    #bmi .bmi-gauge{ position:relative; display:flex; height:16px; border-radius:8px; overflow:hidden; margin-top:1.4rem; }
+    #bmi .bmi-gauge .seg{ height:100%; }
+    #bmi .bmi-marker{ position:absolute; top:-9px; transform:translateX(-50%); width:0; height:0;
+      border-left:7px solid transparent; border-right:7px solid transparent; border-top:11px solid #1f2421; }
+    #bmi .bmi-scale{ position:relative; height:1.1rem; margin-top:.25rem; font-size:.72rem; color:var(--muted); }
+    #bmi .bmi-scale span{ position:absolute; transform:translateX(-50%); }
+    #bmi .bmi-facts{ margin:.7rem 0 0; padding-left:1.1rem; font-size:.84rem; color:var(--muted); line-height:1.5; }
+  </style>
+  {% endif %}
+
   {# ---- Health questionnaires ---- #}
   <div class="card" id="questionnaires">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">

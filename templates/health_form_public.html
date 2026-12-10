@@ -88,7 +88,8 @@
         <div class="field">
           {% if f.type in ['text','email','tel','number','date'] %}
             <label class="lab" for="f_{{ f.key }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
-            <input type="{{ f.type }}" id="f_{{ f.key }}" name="f_{{ f.key }}" {{ 'required' if f.required }}>
+            <input type="{{ f.type }}" id="f_{{ f.key }}" name="f_{{ f.key }}" {{ 'required' if f.required }}
+                   {% if f.placeholder %}placeholder="{{ f.placeholder }}"{% endif %}>
 
           {% elif f.type == 'textarea' %}
             <label class="lab" for="f_{{ f.key }}">{{ f.label }}</label>

@@ -31,6 +31,7 @@ from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 import auth
+import bmi as bmi_calc
 import charlie
 import charts
 import config
@@ -53,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.48.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.49.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2717,9 +2718,26 @@ def patient_detail(request: Request, patient_id: int):
                          "notes": t.get("notes"), "created_by": t.get("created_by")})
     timeline.sort(key=lambda e: e["at"] or "", reverse=True)
 
+    # BMI from the latest submitted Dion Davidson questionnaire (it captures
+    # height + weight). Shown on the record when the data is there.
+    patient_bmi = None
+    for x in db.list_patient_questionnaires(patient_id):
+        if x["form_key"] == "dion-davidson" and x["status"] == "submitted":
+            full = db.get_questionnaire(x["id"])
+            try:
+                d = json.loads(full.get("data") or "{}")
+            except (TypeError, ValueError):
+                d = {}
+            res = bmi_calc.compute(d.get("height", ""), d.get("weight", ""))
+            patient_bmi = {"result": res, "height_raw": d.get("height", ""),
+                           "weight_raw": d.get("weight", ""), "qid": x["id"],
+                           "submitted_at": x["submitted_at"]}
+            break   # newest first
+
     return templates.TemplateResponse(
         "patient_detail.html",
         _ctx(request, user, patient=patient, label=_patient_label(patient),
+             patient_bmi=patient_bmi,
              photo_positions=pos_positions, photo_rows=photo_rows,
              photo_count=len(photos_rows),
              timeline=timeline, documents=documents,
