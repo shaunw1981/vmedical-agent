@@ -1675,7 +1675,7 @@ def delete_insurance_claim(claim_id: int) -> None:
 
 def list_insurance_claims(status: str = "", provider: str = "", month: str = "",
                           q: str = "", patient_id: Optional[int] = None,
-                          limit: int = 1000) -> list[dict]:
+                          overdue_before: str = "", limit: int = 1000) -> list[dict]:
     where, params = [], []
     if status:
         where.append("status = ?"); params.append(status)
@@ -1685,6 +1685,10 @@ def list_insurance_claims(status: str = "", provider: str = "", month: str = "",
         where.append("substr(claim_date, 1, 7) = ?"); params.append(month)
     if patient_id:
         where.append("patient_id = ?"); params.append(patient_id)
+    if overdue_before:   # unpaid AND dated on/before this cutoff (YYYY-MM-DD)
+        where.append("status != 'Paid' AND claim_date IS NOT NULL AND claim_date != '' "
+                     "AND claim_date <= ?")
+        params.append(overdue_before)
     if q:
         where.append("(patient_name LIKE ? OR claim_ref LIKE ? OR notes LIKE ?)")
         params += [f"%{q}%", f"%{q}%", f"%{q}%"]
@@ -1702,6 +1706,19 @@ def insurance_claim_months() -> list[str]:
         return [r[0] for r in conn.execute(
             "SELECT DISTINCT substr(claim_date, 1, 7) m FROM insurance_claims "
             "WHERE claim_date IS NOT NULL AND claim_date != '' ORDER BY m DESC")]
+
+
+def insurance_followup_summary(cutoff: str) -> dict:
+    """Clinic-wide outstanding picture for the alert tiles, independent of the
+    current filters. `cutoff` is the 8-weeks-ago date (YYYY-MM-DD)."""
+    with _connect() as conn:
+        up = conn.execute("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM insurance_claims "
+                          "WHERE status != 'Paid'").fetchone()
+        ov = conn.execute("SELECT COUNT(*), COALESCE(SUM(amount), 0) FROM insurance_claims "
+                          "WHERE status != 'Paid' AND claim_date IS NOT NULL AND claim_date != '' "
+                          "AND claim_date <= ?", (cutoff,)).fetchone()
+    return {"unpaid_count": up[0], "unpaid_total": round(up[1] or 0, 2),
+            "overdue_count": ov[0], "overdue_total": round(ov[1] or 0, 2)}
 
 
 def insurance_summary(claims: list[dict]) -> dict:

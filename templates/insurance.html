@@ -15,13 +15,24 @@
     {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
   {% endif %}
 
-  {# ---- Summary tiles ---- #}
+  {# ---- Summary tiles (clinic-wide alerts are clickable filters) ---- #}
   <div class="ins-tiles">
     <div class="ins-tile"><span class="n">{{ summary.count }}</span><span class="l">claims shown</span></div>
-    <div class="ins-tile"><span class="n">${{ '%.2f'|format(summary.total) }}</span><span class="l">total billed</span></div>
-    <div class="ins-tile warn"><span class="n">{{ summary.unpaid_count }}</span><span class="l">unpaid</span></div>
-    <div class="ins-tile warn"><span class="n">${{ '%.2f'|format(summary.unpaid_total) }}</span><span class="l">outstanding</span></div>
+    <a class="ins-tile warn" href="/insurance?status=Unpaid"><span class="n">{{ followup.unpaid_count }}</span>
+      <span class="l">unpaid · ${{ '%.0f'|format(followup.unpaid_total) }}</span></a>
+    <a class="ins-tile danger{{ ' on' if f_flag=='overdue' }}" href="/insurance?flag=overdue">
+      <span class="n">{{ followup.overdue_count }}</span>
+      <span class="l">{{ overdue_weeks }}+ wks overdue · ${{ '%.0f'|format(followup.overdue_total) }}</span></a>
+    <div class="ins-tile"><span class="n">${{ '%.0f'|format(summary.total) }}</span><span class="l">total shown</span></div>
   </div>
+
+  {% if followup.overdue_count and f_flag != 'overdue' %}
+  <div class="ins-alert">
+    ⚠️ <b>{{ followup.overdue_count }}</b> unpaid {{ 'claim needs' if followup.overdue_count == 1 else 'claims need' }}
+    follow-up — unpaid for {{ overdue_weeks }}+ weeks (${{ '%.2f'|format(followup.overdue_total) }} outstanding).
+    <a href="/insurance?flag=overdue">Review them →</a>
+  </div>
+  {% endif %}
 
   {# ---- Add a claim ---- #}
   <details class="ins-add"{% if not claims %} open{% endif %}>
@@ -45,7 +56,11 @@
   </details>
 
   {# ---- Filters ---- #}
+  {% if f_flag == 'overdue' %}
+  <div class="ins-chip">Showing claims unpaid {{ overdue_weeks }}+ weeks <a href="/insurance">× clear</a></div>
+  {% endif %}
   <form method="get" action="/insurance" class="ins-filters">
+    {% if f_flag %}<input type="hidden" name="flag" value="{{ f_flag }}">{% endif %}
     <input type="search" name="q" value="{{ f_q }}" placeholder="Search patient, ref, notes…">
     <select name="status" onchange="this.form.submit()">
       <option value="">All statuses</option>
@@ -74,8 +89,12 @@
       </tr></thead>
       <tbody>
       {% for c in claims %}
-      <tr class="{{ 'paid' if c.status=='Paid' else 'unpaid' }}">
-        <td class="nowrap">{{ c.claim_date or '—' }}</td>
+      <tr class="{{ 'paid' if c.status=='Paid' else 'unpaid' }}{{ ' overdue' if c.overdue }}">
+        <td class="nowrap">
+          {{ c.claim_date or '—' }}
+          {% if c.overdue %}<span class="od-badge" title="Unpaid for {{ (c.days_out // 7) }} weeks">⚠ {{ (c.days_out // 7) }} wks</span>
+          {% elif c.days_out is not none and c.status != 'Paid' %}<span class="age">{{ (c.days_out // 7) }}w</span>{% endif %}
+        </td>
         <td><span class="prov">{{ c.provider or '—' }}</span></td>
         <td>
           {% if c.patient_id %}<a href="/patients/{{ c.patient_id }}">{{ c.patient_name or '—' }}</a>
@@ -120,6 +139,21 @@
     .ins-tile .n{ font-size:1.5rem; font-weight:800; line-height:1.1; }
     .ins-tile .l{ font-size:.78rem; color:var(--muted); }
     .ins-tile.warn .n{ color:#b45309; }
+    a.ins-tile{ text-decoration:none; color:inherit; transition:border-color .1s, box-shadow .1s; }
+    a.ins-tile:hover{ border-color:#c7cdbf; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .ins-tile.danger{ border-color:#f0c9c2; } .ins-tile.danger .n{ color:#b91c1c; }
+    .ins-tile.danger.on{ border-color:#b91c1c; box-shadow:0 0 0 1px #b91c1c inset; }
+    .ins-alert{ background:#fef2f2; border:1px solid #fca5a5; color:#991b1b; border-radius:10px;
+      padding:.7rem .9rem; margin-bottom:1rem; font-size:.92rem; }
+    .ins-alert a{ color:#991b1b; font-weight:700; white-space:nowrap; }
+    .ins-chip{ display:inline-block; background:#fef2f2; border:1px solid #fca5a5; color:#991b1b;
+      border-radius:999px; padding:.25rem .7rem; font-size:.84rem; font-weight:600; margin-bottom:.6rem; }
+    .ins-chip a{ color:#991b1b; margin-left:.3rem; }
+    .od-badge{ display:inline-block; background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5;
+      border-radius:6px; padding:.02rem .35rem; font-size:.72rem; font-weight:700; margin-left:.3rem; white-space:nowrap; }
+    .age{ color:var(--muted); font-size:.74rem; margin-left:.3rem; }
+    .ins-table tr.overdue td{ background:#fff5f5; }
+    .ins-table tr.overdue td:first-child{ box-shadow:inset 3px 0 0 #dc2626; }
     .ins-add{ background:var(--surface,#fff); border:1px solid var(--line); border-radius:12px; padding:.6rem .9rem; margin-bottom:1rem; }
     .ins-add > summary{ cursor:pointer; font-weight:700; color:#5E6B51; }
     .ins-form{ display:grid; grid-template-columns:repeat(4,1fr); gap:.6rem; margin-top:.8rem; }

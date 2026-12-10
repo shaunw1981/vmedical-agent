@@ -41,20 +41,6 @@
   </div>
 
   <div class="card">
-    <h2 style="font-size:1.05rem;margin:0 0 .4rem;color:#5E6B51">Import from GoHighLevel</h2>
-    <p class="muted" style="margin:.1rem 0 .7rem">One-time (and repeatable) pull of your GoHighLevel contacts into this
-      local directory. Existing patients are matched by their GHL link and updated, not duplicated.</p>
-    {% if ghl_enabled %}
-    <form method="post" action="/patients/import-ghl"
-          onsubmit="this.querySelector('button').disabled=true;this.querySelector('button').textContent='Importing… this can take a minute';">
-      <button class="btn secondary" type="submit">Import contacts now</button>
-    </form>
-    {% else %}
-    <p class="muted" style="margin:0">GoHighLevel isn't connected, so there's nothing to import. You can still add patients by hand above.</p>
-    {% endif %}
-  </div>
-
-  <div class="card">
     <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">
       {{ 'Search results' if q else 'All patients' }}</h2>
     {% if patients %}
@@ -75,7 +61,7 @@
       {% endfor %}
     </div>
     {% else %}
-      <p class="muted" style="margin:0">{{ 'No patients match that search.' if q else 'No patients yet — add one above or import from GoHighLevel.' }}</p>
+      <p class="muted" style="margin:0">{{ 'No patients match that search.' if q else 'No patients yet — add one above.' }}</p>
     {% endif %}
   </div>
 

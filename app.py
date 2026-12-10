@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.53.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.54.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3137,19 +3137,41 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
 
 
 # --- Insurance PAF claims register ------------------------------------------
+INSURANCE_OVERDUE_WEEKS = 8
+
+
 @app.get("/insurance", response_class=HTMLResponse)
 def insurance_list(request: Request, status: str = "", provider: str = "",
-                   month: str = "", q: str = ""):
+                   month: str = "", q: str = "", flag: str = ""):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
-    claims = db.list_insurance_claims(status=status, provider=provider, month=month, q=q.strip())
-    from datetime import date
+    from datetime import date, timedelta
+    today = date.today()
+    cutoff = (today - timedelta(weeks=INSURANCE_OVERDUE_WEEKS)).isoformat()
+    claims = db.list_insurance_claims(
+        status=status, provider=provider, month=month, q=q.strip(),
+        overdue_before=(cutoff if flag == "overdue" else ""))
+    # Annotate each row with how long it's been outstanding and whether it's
+    # past the 8-week follow-up line.
+    for c in claims:
+        c["days_out"] = None
+        c["overdue"] = False
+        cd = (c.get("claim_date") or "")[:10]
+        if cd and (c.get("status") or "") != "Paid":
+            try:
+                d = date.fromisoformat(cd)
+                c["days_out"] = (today - d).days
+                c["overdue"] = c["days_out"] >= INSURANCE_OVERDUE_WEEKS * 7
+            except ValueError:
+                pass
     return templates.TemplateResponse("insurance.html", _ctx(
         request, user, claims=claims, summary=db.insurance_summary(claims),
+        followup=db.insurance_followup_summary(cutoff),
         providers=db.list_insurance_providers(), months=db.insurance_claim_months(),
-        f_status=status, f_provider=provider, f_month=month, f_q=q,
-        today=date.today().isoformat(),
+        f_status=status, f_provider=provider, f_month=month, f_q=q, f_flag=flag,
+        overdue_weeks=INSURANCE_OVERDUE_WEEKS,
+        today=today.isoformat(),
         flash=request.session.pop("insurance_flash", None)))
 
 
