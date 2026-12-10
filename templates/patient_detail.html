@@ -144,6 +144,58 @@
     {% endif %}
   </div>
 
+  {# ---- Health questionnaires ---- #}
+  <div class="card" id="questionnaires">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+      <h2 style="font-size:1.1rem;margin:0;color:#5E6B51">Health questionnaires <span class="muted" style="font-weight:400">({{ questionnaires|length }})</span></h2>
+      <form method="post" action="/patients/{{ patient.id }}/questionnaires" style="display:flex;gap:.4rem;flex-wrap:wrap">
+        <select name="form_key" required style="padding:.45rem .6rem;border:1px solid var(--line);border-radius:8px">
+          <option value="" disabled selected>Choose a form…</option>
+          {% for key, label in questionnaire_forms %}<option value="{{ key }}">{{ label }}</option>{% endfor %}
+        </select>
+        <button class="btn" type="submit">+ Create link</button>
+      </form>
+    </div>
+    {% if flash and flash.ok and flash.link %}
+    <div class="banner ok" style="margin-top:.6rem;background:#dcfce7;border:1px solid #86efac;color:#166534;border-radius:8px;padding:.6rem .7rem">
+      ✓ Link ready — copy and send it to the patient:
+      <div style="display:flex;gap:.4rem;margin-top:.4rem;flex-wrap:wrap">
+        <input type="text" readonly value="{{ flash.link }}" id="qlink" style="flex:1;min-width:220px;padding:.4rem .6rem;border:1px solid #86efac;border-radius:7px;font-size:.85rem" onclick="this.select()">
+        <button class="btn ghost" type="button" onclick="navigator.clipboard.writeText(document.getElementById('qlink').value);this.textContent='Copied ✓'">Copy</button>
+      </div>
+    </div>
+    {% endif %}
+    {% if questionnaires %}
+    <table class="data-table" style="margin-top:.7rem;width:100%">
+      <thead><tr><th>Form</th><th>Status</th><th>When</th><th></th></tr></thead>
+      <tbody>
+      {% for x in questionnaires %}
+      <tr>
+        <td>{{ 'Valley Medical' if x.form_key == 'valley-medical' else 'Dion Davidson' }}</td>
+        <td>{% if x.status == 'submitted' %}<span class="tag responded" style="color:#166534">Submitted</span>
+            {% elif x.status == 'cancelled' %}<span class="tag">Cancelled</span>
+            {% else %}<span class="tag">Awaiting patient</span>{% endif %}</td>
+        <td class="muted" style="font-size:.84rem">{{ (x.submitted_at or x.created_at)[:16].replace('T',' ') }}</td>
+        <td style="text-align:right;white-space:nowrap">
+          {% if x.status == 'submitted' %}
+            <a class="btn ghost" href="/patients/{{ patient.id }}/questionnaires/{{ x.id }}" target="_blank" rel="noopener" style="padding:.25rem .6rem;font-size:.8rem">View</a>
+          {% elif x.status == 'sent' %}
+            <button class="btn ghost" type="button" style="padding:.25rem .6rem;font-size:.8rem"
+                    onclick="navigator.clipboard.writeText('{{ questionnaire_base }}/q/{{ x.token }}');this.textContent='Copied ✓'">Copy link</button>
+            <form method="post" action="/patients/{{ patient.id }}/questionnaires/{{ x.id }}/cancel" style="display:inline"
+                  onsubmit="return confirm('Cancel this questionnaire link?')">
+              <button class="btn ghost" type="submit" style="padding:.25rem .6rem;font-size:.8rem">Cancel</button></form>
+          {% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="muted" style="margin:.6rem 0 0">No questionnaires yet. Choose a form and create a link to send the patient.</p>
+    {% endif %}
+  </div>
+
   {# ---- Compression-garment measurements (SMF form) ---- #}
   <div class="card" id="measurements">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">

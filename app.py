@@ -10,6 +10,7 @@ the inbox for the team to mark "responded."
 See SETUP-MACMINI.md for how to run it and connect Google + GoHighLevel.
 """
 
+import json
 import re
 import sqlite3
 from datetime import date, datetime, timedelta
@@ -52,7 +53,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.46.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.47.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2581,7 +2582,9 @@ def _photo_file_response(rel_path: str, download_name: Optional[str] = None):
     headers = {"Cache-Control": "private, max-age=3600"}
     if download_name:
         headers["Content-Disposition"] = f'attachment; filename="{download_name}"'
-    return FileResponse(str(path), media_type="image/jpeg", headers=headers)
+    media = {"png": "image/png", "webp": "image/webp", "gif": "image/gif"}.get(
+        path.suffix.lower().lstrip("."), "image/jpeg")
+    return FileResponse(str(path), media_type=media, headers=headers)
 
 
 def _patient_label(p: dict) -> str:
@@ -2723,8 +2726,65 @@ def patient_detail(request: Request, patient_id: int):
              measurements=db.list_patient_measurements(patient_id),
              garment_profile=_garment_profile(patient),
              can_photos=config.can(user["role"], "manage_photos"),
+             questionnaires=db.list_patient_questionnaires(patient_id),
+             questionnaire_forms=health_forms.form_choices(),
+             questionnaire_base=config.BASE_URL,
              flash=request.session.pop("patients_flash", None)),
     )
+
+
+@app.post("/patients/{patient_id}/questionnaires")
+def patient_questionnaire_create(request: Request, patient_id: int, form_key: str = Form(...)):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    if not health_forms.get_form(form_key):
+        request.session["patients_flash"] = {"ok": False, "msg": "Unknown questionnaire."}
+        return RedirectResponse(f"/patients/{patient_id}", status_code=303)
+    q = db.create_questionnaire(patient_id, form_key, created_by=user["email"])
+    link = f"{config.BASE_URL}/q/{q['token']}"
+    request.session["patients_flash"] = {
+        "ok": True, "msg": "Questionnaire link created — copy it to the patient.", "link": link}
+    return RedirectResponse(f"/patients/{patient_id}#questionnaires", status_code=303)
+
+
+@app.post("/patients/{patient_id}/questionnaires/{qid}/cancel")
+def patient_questionnaire_cancel(request: Request, patient_id: int, qid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    db.cancel_questionnaire(qid)
+    request.session["patients_flash"] = {"ok": True, "msg": "Questionnaire link cancelled."}
+    return RedirectResponse(f"/patients/{patient_id}#questionnaires", status_code=303)
+
+
+@app.get("/patients/{patient_id}/questionnaires/{qid}", response_class=HTMLResponse)
+def patient_questionnaire_view(request: Request, patient_id: int, qid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    q = db.get_questionnaire(qid)
+    if not q or q["patient_id"] != patient_id:
+        return templates.TemplateResponse("403.html", _ctx(request, user), status_code=404)
+    form = health_forms.get_form(q["form_key"])
+    data = json.loads(q["data"]) if q.get("data") else {}
+    patient = db.get_patient(patient_id)
+    sig_url = f"/patients/{patient_id}/questionnaires/{qid}/signature" if q.get("signature_path") else ""
+    return templates.TemplateResponse(
+        "health_form_view.html",
+        _ctx(request, user, patient=patient, label=_patient_label(patient),
+             q=q, form=form, data=data, sig_url=sig_url))
+
+
+@app.get("/patients/{patient_id}/questionnaires/{qid}/signature")
+def patient_questionnaire_signature(request: Request, patient_id: int, qid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    q = db.get_questionnaire(qid)
+    if not q or q["patient_id"] != patient_id or not q.get("signature_path"):
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return _photo_file_response(q["signature_path"])
 
 
 @app.post("/patients/{patient_id}/notes")
