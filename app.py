@@ -39,6 +39,7 @@ import email_monitor
 import ghl
 import granola
 import health as health_svc
+import health_forms
 import inbox as inbox_svc
 import mailer
 import meetings as meetings_svc
@@ -51,7 +52,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.45.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.46.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2358,6 +2359,55 @@ async def survey_submit(request: Request):
 @app.get("/survey/thanks", response_class=HTMLResponse)
 def survey_thanks(request: Request):
     return templates.TemplateResponse("survey_public.html", _survey_ctx(request, submitted=True))
+
+
+# --- Hosted health questionnaires (public token links) -----------------------
+@app.get("/q/{token}", response_class=HTMLResponse)
+def questionnaire_public(request: Request, token: str):
+    q = db.get_questionnaire_by_token(token)
+    if not q or q["status"] == "cancelled":
+        return templates.TemplateResponse("health_form_done.html",
+                                          {"request": request, "state": "invalid"}, status_code=404)
+    if q["status"] == "submitted":
+        return templates.TemplateResponse("health_form_done.html", {"request": request, "state": "already"})
+    form = health_forms.get_form(q["form_key"])
+    if not form:
+        return templates.TemplateResponse("health_form_done.html",
+                                          {"request": request, "state": "invalid"}, status_code=404)
+    patient = db.get_patient(q["patient_id"]) or {}
+    name = f"{patient.get('first_name','') or ''} {patient.get('last_name','') or ''}".strip()
+    return templates.TemplateResponse(
+        "health_form_public.html",
+        {"request": request, "form": form, "token": token, "patient_name": name})
+
+
+@app.post("/q/{token}", response_class=HTMLResponse)
+async def questionnaire_submit(request: Request, token: str):
+    q = db.get_questionnaire_by_token(token)
+    if not q or q["status"] != "sent":
+        state = "already" if (q and q["status"] == "submitted") else "invalid"
+        return templates.TemplateResponse("health_form_done.html",
+                                          {"request": request, "state": state}, status_code=400)
+    form = health_forms.get_form(q["form_key"])
+    fd = await request.form()
+    data = health_forms.parse_submission(form, fd.get, fd.getlist)
+    signed_name = (fd.get("signed_name") or "").strip()
+    sig_rel = ""
+    sig = fd.get("signature") or ""
+    if isinstance(sig, str) and sig.startswith("data:image/png;base64,"):
+        import base64
+        try:
+            raw = base64.b64decode(sig.split(",", 1)[1])
+            if len(raw) < 3_000_000:   # sanity cap
+                dest = photos_svc.root() / "questionnaires" / f"{token}.png"
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                dest.write_bytes(raw)
+                sig_rel = f"questionnaires/{token}.png"
+        except Exception:  # noqa: BLE001
+            sig_rel = ""
+    db.submit_questionnaire(token, data, signed_name=signed_name, signature_path=sig_rel)
+    return templates.TemplateResponse(
+        "health_form_done.html", {"request": request, "state": "thanks", "brand": form["brand"]})
 
 
 @app.get("/surveys", response_class=HTMLResponse)

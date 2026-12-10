@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>{{ form.brand }} — {{ form.title }}</title>
+  <style>
+    :root{ --brand:#7c8a73; --brand-strong:#5f7060; --ink:#1f2421; --muted:#6b7280;
+      --line:#d9ddd2; --bg:#f4f5f1; --surface:#fff; --tint:#eef1ec; --err:#b91c1c; }
+    *{ box-sizing:border-box; }
+    body{ margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif; }
+    .wrap{ max-width:760px; margin:0 auto; padding:0 16px 80px; }
+    header{ text-align:center; padding:1.6rem 1rem 1rem; }
+    .brand{ font-size:1.5rem; font-weight:800; color:var(--brand-strong); letter-spacing:.5px; }
+    .tagline{ color:var(--muted); font-size:.9rem; margin-top:.15rem; }
+    .title{ font-size:1.15rem; font-weight:700; margin-top:.6rem; }
+    .intro{ color:var(--muted); font-size:.92rem; max-width:620px; margin:.5rem auto 0; }
+    .banner{ background:#fef9c3; border:1px solid #fde68a; color:#854d0e; border-radius:10px;
+      padding:.7rem .9rem; margin:1rem 0; font-size:.9rem; }
+    .card{ background:var(--surface); border:1px solid var(--line); border-radius:14px;
+      padding:1rem 1.1rem 1.2rem; margin:1rem 0; box-shadow:0 1px 3px rgba(0,0,0,.04); }
+    .sec-title{ font-size:1.05rem; font-weight:800; color:var(--brand-strong); margin:.2rem 0 .1rem; }
+    .sec-intro{ color:var(--muted); font-size:.88rem; margin:.1rem 0 .5rem; }
+    .field{ margin-top:.9rem; }
+    .field > label.lab, .field .lab{ display:block; font-weight:600; font-size:.95rem; margin-bottom:.35rem; }
+    .req{ color:var(--err); }
+    input[type=text],input[type=email],input[type=tel],input[type=number],input[type=date],textarea,select{
+      width:100%; padding:.6rem .7rem; border:1px solid var(--line); border-radius:9px; font:inherit;
+      background:#fff; color:inherit; }
+    textarea{ min-height:72px; resize:vertical; }
+    input:focus,textarea:focus,select:focus{ outline:2px solid var(--tint); border-color:var(--brand); }
+    .opts{ display:grid; gap:.4rem; }
+    .opts.cols2{ grid-template-columns:1fr 1fr; }
+    @media (max-width:560px){ .opts.cols2{ grid-template-columns:1fr; } }
+    .opt{ display:flex; align-items:flex-start; gap:.5rem; padding:.3rem 0; }
+    .opt input{ margin-top:.2rem; width:1.15rem; height:1.15rem; flex:0 0 auto; }
+    .opt .detail{ margin-top:.35rem; }
+    .ynrow{ display:flex; align-items:center; gap:.6rem; padding:.45rem 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+    .ynrow:last-child{ border-bottom:0; }
+    .ynrow .q{ flex:1; min-width:180px; font-size:.93rem; }
+    .pills{ display:flex; gap:.3rem; }
+    .pill{ position:relative; }
+    .pill input{ position:absolute; opacity:0; inset:0; cursor:pointer; }
+    .pill span{ display:inline-block; padding:.3rem .8rem; border:1px solid var(--line); border-radius:999px;
+      font-size:.85rem; font-weight:600; color:var(--muted); background:#fff; }
+    .pill input:checked + span{ background:var(--brand); border-color:var(--brand); color:#fff; }
+    .ynrow .cmt{ flex-basis:100%; }
+    .ynrow .cmt input{ margin-top:.3rem; }
+    .reprow{ display:grid; gap:.5rem; grid-template-columns:repeat(auto-fit,minmax(130px,1fr));
+      padding:.6rem; border:1px dashed var(--line); border-radius:10px; margin-top:.5rem; align-items:end; }
+    .reprow .sub{ display:flex; flex-direction:column; gap:.2rem; }
+    .reprow .sub small{ color:var(--muted); font-size:.74rem; }
+    .reprow .chk{ flex-direction:row; align-items:center; gap:.4rem; }
+    .addbtn{ margin-top:.5rem; background:var(--tint); color:var(--brand-strong); border:0;
+      padding:.45rem .8rem; border-radius:8px; font-weight:700; cursor:pointer; font-size:.85rem; }
+    .gridwrap{ overflow-x:auto; }
+    table.grid{ border-collapse:collapse; width:100%; font-size:.9rem; }
+    table.grid th,table.grid td{ padding:.4rem .3rem; text-align:center; border-bottom:1px solid var(--line); }
+    table.grid td.q{ text-align:left; }
+    table.grid input{ width:1.15rem; height:1.15rem; }
+    .sign{ border:1px solid var(--line); border-radius:10px; background:#fff; touch-action:none; width:100%; height:160px; display:block; }
+    .sign-tools{ display:flex; gap:.6rem; align-items:center; margin-top:.4rem; }
+    .linkbtn{ background:none; border:0; color:var(--brand-strong); font-weight:600; cursor:pointer; text-decoration:underline; }
+    .submit{ width:100%; padding:.9rem; background:var(--brand); color:#fff; border:0; border-radius:11px;
+      font-size:1.05rem; font-weight:800; cursor:pointer; margin-top:1rem; }
+    .submit:hover{ background:var(--brand-strong); }
+    .err-msg{ color:var(--err); font-size:.85rem; margin-top:.3rem; display:none; }
+    .center{ text-align:center; } .muted{ color:var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="brand">{{ form.brand }}</div>
+      {% if form.tagline %}<div class="tagline">{{ form.tagline }}</div>{% endif %}
+      <div class="title">{{ form.title }}</div>
+      {% if patient_name %}<div class="muted" style="margin-top:.3rem">For {{ patient_name }}</div>{% endif %}
+      {% if form.intro %}<div class="intro">{{ form.intro }}</div>{% endif %}
+    </header>
+
+    <form method="post" action="/q/{{ token }}" id="hform" novalidate>
+      {% for sec in form.sections %}
+      <div class="card">
+        <div class="sec-title">{{ sec.title }}</div>
+        {% if sec.intro %}<div class="sec-intro">{{ sec.intro }}</div>{% endif %}
+        {% for f in sec.fields %}
+        <div class="field">
+          {% if f.type in ['text','email','tel','number','date'] %}
+            <label class="lab" for="f_{{ f.key }}">{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}</label>
+            <input type="{{ f.type }}" id="f_{{ f.key }}" name="f_{{ f.key }}" {{ 'required' if f.required }}>
+
+          {% elif f.type == 'textarea' %}
+            <label class="lab" for="f_{{ f.key }}">{{ f.label }}</label>
+            <textarea id="f_{{ f.key }}" name="f_{{ f.key }}"></textarea>
+
+          {% elif f.type == 'radio' %}
+            <span class="lab">{{ f.label }}</span>
+            <div class="opts">
+              {% for o in f.options %}
+              <label class="opt"><input type="radio" name="f_{{ f.key }}" value="{{ o.value }}"><span>{{ o.label }}</span></label>
+              {% endfor %}
+            </div>
+
+          {% elif f.type == 'yesno' %}
+            <div class="ynrow">
+              <span class="q">{{ f.label }}</span>
+              <span class="pills">
+                <label class="pill"><input type="radio" name="f_{{ f.key }}" value="yes"><span>Yes</span></label>
+                <label class="pill"><input type="radio" name="f_{{ f.key }}" value="no"><span>No</span></label>
+              </span>
+              {% if f.comment %}<div class="cmt"><input type="text" name="c_{{ f.key }}" placeholder="{{ f.comment_label or 'Comments' }}"></div>{% endif %}
+            </div>
+
+          {% elif f.type == 'checkbox' %}
+            <label class="opt"><input type="checkbox" name="f_{{ f.key }}" value="1"><span>{{ f.label }}</span></label>
+
+          {% elif f.type == 'checklist' %}
+            <span class="lab">{{ f.label }}</span>
+            <div class="opts {{ 'cols2' if f.columns == 2 }}">
+              {% for o in f.options %}
+              <div>
+                <label class="opt"><input type="checkbox" name="f_{{ f.key }}" value="{{ o.value }}"><span>{{ o.label }}</span></label>
+                {% if o.detail %}<input class="detail" type="text" name="d_{{ f.key }}_{{ loop.index0 }}" placeholder="{{ o.detail }}">{% endif %}
+              </div>
+              {% endfor %}
+            </div>
+
+          {% elif f.type == 'yn_rows' %}
+            {% if f.label %}<span class="lab">{{ f.label }}</span>{% endif %}
+            {% for r in f.rows %}
+            <div class="ynrow">
+              <span class="q">{{ r.label }}</span>
+              <span class="pills">
+                <label class="pill"><input type="radio" name="r_{{ f.key }}_{{ r.key }}" value="yes"><span>Yes</span></label>
+                <label class="pill"><input type="radio" name="r_{{ f.key }}_{{ r.key }}" value="no"><span>No</span></label>
+              </span>
+              {% if f.comment %}<div class="cmt"><input type="text" name="rc_{{ f.key }}_{{ r.key }}" placeholder="{{ f.comment_label or 'Comments' }}"></div>{% endif %}
+            </div>
+            {% endfor %}
+
+          {% elif f.type == 'lr_rows' %}
+            {% if f.label %}<span class="lab">{{ f.label }}</span>{% endif %}
+            {% for r in f.rows %}
+            <div class="ynrow">
+              <span class="q">{{ r.label }}</span>
+              <span class="pills">
+                <label class="pill"><input type="checkbox" name="lr_{{ f.key }}_{{ r.key }}" value="right"><span>Right</span></label>
+                <label class="pill"><input type="checkbox" name="lr_{{ f.key }}_{{ r.key }}" value="left"><span>Left</span></label>
+              </span>
+            </div>
+            {% endfor %}
+
+          {% elif f.type == 'grid' %}
+            {% if f.label %}<span class="lab">{{ f.label }}</span>{% endif %}
+            <div class="gridwrap"><table class="grid">
+              <thead><tr><th></th>{% for c in f.columns %}<th>{{ c.label }}</th>{% endfor %}</tr></thead>
+              <tbody>
+                {% for r in f.rows %}
+                <tr><td class="q">{{ r.label }}</td>
+                  {% for c in f.columns %}<td><input type="checkbox" name="g_{{ f.key }}_{{ r.key }}_{{ c.key }}" value="1"></td>{% endfor %}
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table></div>
+
+          {% elif f.type == 'repeater' %}
+            <span class="lab">{{ f.label }}</span>
+            <div class="rep" data-key="{{ f.key }}" data-count="3">
+              {% for i in range(3) %}
+              <div class="reprow" data-idx="{{ i }}">
+                {% for s in f.subfields %}
+                <div class="sub {{ 'chk' if s.type == 'checkbox' }}">
+                  {% if s.type == 'checkbox' %}
+                    <label class="opt" style="padding:0"><input type="checkbox" name="rep_{{ f.key }}_{{ i }}_{{ s.key }}" value="1"><span>{{ s.label }}</span></label>
+                  {% else %}
+                    <small>{{ s.label }}</small>
+                    <input type="{{ s.type }}" name="rep_{{ f.key }}_{{ i }}_{{ s.key }}">
+                  {% endif %}
+                </div>
+                {% endfor %}
+              </div>
+              {% endfor %}
+            </div>
+            <button type="button" class="addbtn" data-add="{{ f.key }}">+ {{ f.add_label or 'Add row' }}</button>
+
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% endfor %}
+
+      <!-- Verification -->
+      <div class="card">
+        <div class="sec-title">Verification</div>
+        <div class="field">
+          <label class="opt"><input type="checkbox" name="consent" value="1" id="consent" required>
+            <span>I verify that all information above is accurate to the best of my knowledge.</span></label>
+          <div class="err-msg" id="consentErr">Please tick to confirm.</div>
+        </div>
+        <div class="field">
+          <label class="lab" for="signed_name">Full name <span class="req">*</span></label>
+          <input type="text" id="signed_name" name="signed_name" required>
+        </div>
+        <div class="field">
+          <span class="lab">Signature <span class="req">*</span></span>
+          <canvas class="sign" id="sigpad"></canvas>
+          <input type="hidden" name="signature" id="sigdata">
+          <div class="sign-tools">
+            <button type="button" class="linkbtn" id="sigclear">Clear</button>
+            <span class="muted" style="font-size:.82rem">Sign with your finger or mouse.</span>
+          </div>
+          <div class="err-msg" id="sigErr">Please add your signature.</div>
+        </div>
+      </div>
+
+      <button type="submit" class="submit">Submit questionnaire</button>
+      <p class="center muted" style="font-size:.8rem;margin-top:.6rem">This information is kept strictly confidential.</p>
+    </form>
+  </div>
+
+  <script>
+  (function(){
+    // --- repeater: add rows ---
+    document.querySelectorAll('[data-add]').forEach(function(btn){
+      btn.addEventListener('click', function(){
+        var key = btn.getAttribute('data-add');
+        var rep = document.querySelector('.rep[data-key="'+key+'"]');
+        var n = parseInt(rep.getAttribute('data-count'),10);
+        var tmpl = rep.querySelector('.reprow');
+        var clone = tmpl.cloneNode(true);
+        clone.setAttribute('data-idx', n);
+        clone.querySelectorAll('input').forEach(function(inp){
+          inp.name = inp.name.replace(/_\d+_/, '_'+n+'_');
+          if(inp.type==='checkbox') inp.checked=false; else inp.value='';
+        });
+        rep.appendChild(clone);
+        rep.setAttribute('data-count', n+1);
+      });
+    });
+    // --- signature pad ---
+    var canvas = document.getElementById('sigpad');
+    var sigdata = document.getElementById('sigdata');
+    var ctx = canvas.getContext('2d');
+    var drawing=false, dirty=false;
+    function resize(){
+      var r = canvas.getBoundingClientRect();
+      var ratio = window.devicePixelRatio || 1;
+      canvas.width = r.width*ratio; canvas.height = r.height*ratio;
+      ctx.scale(ratio,ratio); ctx.lineWidth=2; ctx.lineCap='round'; ctx.strokeStyle='#1f2421';
+    }
+    setTimeout(resize, 50);
+    function pos(e){
+      var r = canvas.getBoundingClientRect();
+      var t = e.touches ? e.touches[0] : e;
+      return { x:t.clientX-r.left, y:t.clientY-r.top };
+    }
+    function start(e){ drawing=true; dirty=true; var p=pos(e); ctx.beginPath(); ctx.moveTo(p.x,p.y); e.preventDefault(); }
+    function move(e){ if(!drawing) return; var p=pos(e); ctx.lineTo(p.x,p.y); ctx.stroke(); e.preventDefault(); }
+    function end(){ drawing=false; }
+    canvas.addEventListener('mousedown',start); canvas.addEventListener('mousemove',move);
+    window.addEventListener('mouseup',end);
+    canvas.addEventListener('touchstart',start,{passive:false});
+    canvas.addEventListener('touchmove',move,{passive:false});
+    canvas.addEventListener('touchend',end);
+    document.getElementById('sigclear').addEventListener('click',function(){
+      ctx.clearRect(0,0,canvas.width,canvas.height); dirty=false; sigdata.value='';
+    });
+    // --- submit validation ---
+    document.getElementById('hform').addEventListener('submit', function(e){
+      var ok=true;
+      var consent=document.getElementById('consent');
+      document.getElementById('consentErr').style.display = consent.checked ? 'none':'block';
+      if(!consent.checked) ok=false;
+      var name=document.getElementById('signed_name');
+      if(!name.value.trim()){ name.focus(); ok=false; }
+      document.getElementById('sigErr').style.display = dirty ? 'none':'block';
+      if(!dirty) ok=false; else sigdata.value = canvas.toDataURL('image/png');
+      if(!ok){ e.preventDefault(); window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'}); }
+    });
+  })();
+  </script>
+</body>
+</html>

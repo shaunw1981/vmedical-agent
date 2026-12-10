@@ -374,6 +374,21 @@ def init_db() -> None:
                 size         INTEGER,
                 uploaded_by  TEXT
             );
+
+            -- Hosted health questionnaires: one row per link sent to a patient.
+            CREATE TABLE IF NOT EXISTS patient_questionnaires (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at     TEXT NOT NULL,
+                patient_id     INTEGER NOT NULL,
+                form_key       TEXT NOT NULL,          -- 'valley-medical' | 'dion-davidson'
+                token          TEXT NOT NULL UNIQUE,   -- unguessable link token
+                status         TEXT NOT NULL DEFAULT 'sent',  -- sent | submitted | cancelled
+                data           TEXT,                   -- JSON of answers (once submitted)
+                signed_name    TEXT,
+                signature_path TEXT,                   -- drawn-signature PNG, relative to photo root
+                submitted_at   TEXT,
+                created_by     TEXT
+            );
             """
         )
         # Lightweight migrations: add columns that newer versions expect, so an
@@ -1356,6 +1371,63 @@ def get_patient_document(doc_id: int) -> Optional[dict]:
 def delete_patient_document(doc_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM patient_documents WHERE id = ?", (doc_id,))
+
+
+# --- Hosted health questionnaires --------------------------------------------
+def create_questionnaire(patient_id: int, form_key: str, created_by: str = "") -> dict:
+    """Start a questionnaire for a patient and return its row (with the token)."""
+    import secrets
+    token = secrets.token_urlsafe(24)
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO patient_questionnaires (created_at, patient_id, form_key, token, "
+            "status, created_by) VALUES (?,?,?,?, 'sent', ?)",
+            (now, patient_id, form_key, token, created_by))
+        qid = cur.lastrowid
+    return get_questionnaire(qid)
+
+
+def get_questionnaire(qid: int) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM patient_questionnaires WHERE id = ?", (qid,)).fetchone()
+        return dict(row) if row else None
+
+
+def get_questionnaire_by_token(token: str) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM patient_questionnaires WHERE token = ?", (token,)).fetchone()
+        return dict(row) if row else None
+
+
+def submit_questionnaire(token: str, data: dict, signed_name: str = "",
+                         signature_path: str = "") -> bool:
+    """Store a patient's answers. Returns False if the token is unknown or already
+    submitted (so a link can't be re-used to overwrite)."""
+    import json
+    q = get_questionnaire_by_token(token)
+    if not q or q["status"] == "submitted":
+        return False
+    with _connect() as conn:
+        conn.execute(
+            "UPDATE patient_questionnaires SET status='submitted', data=?, signed_name=?, "
+            "signature_path=?, submitted_at=? WHERE token=?",
+            (json.dumps(data), signed_name, signature_path,
+             datetime.now().isoformat(timespec="seconds"), token))
+    return True
+
+
+def list_patient_questionnaires(patient_id: int) -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT id, form_key, token, status, signed_name, submitted_at, created_at "
+            "FROM patient_questionnaires WHERE patient_id = ? ORDER BY id DESC", (patient_id,))]
+
+
+def cancel_questionnaire(qid: int) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE patient_questionnaires SET status='cancelled' "
+                     "WHERE id = ? AND status = 'sent'", (qid,))
 
 
 # --- Compression-garment measurements (the SMF form) -------------------------

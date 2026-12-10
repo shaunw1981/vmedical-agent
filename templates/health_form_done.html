@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Health Questionnaire</title>
+  <style>
+    body{ margin:0; background:#f4f5f1; color:#1f2421;
+      font:16px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+      display:flex; min-height:100vh; align-items:center; justify-content:center; padding:24px; }
+    .card{ background:#fff; border:1px solid #d9ddd2; border-radius:16px; padding:2rem 1.6rem;
+      max-width:460px; text-align:center; box-shadow:0 2px 10px rgba(0,0,0,.05); }
+    .icon{ font-size:2.6rem; }
+    h1{ font-size:1.25rem; margin:.6rem 0 .3rem; color:#5f7060; }
+    p{ color:#6b7280; margin:.3rem 0; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    {% if state == 'thanks' %}
+      <div class="icon">✓</div>
+      <h1>Thank you!</h1>
+      <p>Your questionnaire has been submitted to {{ brand or 'the clinic' }}.</p>
+      <p>You can close this page. There's nothing else you need to do.</p>
+    {% elif state == 'already' %}
+      <div class="icon">✓</div>
+      <h1>Already submitted</h1>
+      <p>This questionnaire has already been completed. If you need to make a change, please contact the clinic.</p>
+    {% else %}
+      <div class="icon">⚠️</div>
+      <h1>This link isn't valid</h1>
+      <p>The questionnaire link may have expired or been cancelled. Please contact the clinic for a new link.</p>
+    {% endif %}
+  </div>
+</body>
+</html>
