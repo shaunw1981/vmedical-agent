@@ -19,7 +19,8 @@
   <script src="/static/js/app.js?v={{ ASSET_VER }}" defer></script>
 </head>
 <body>
-  {% set nav_current = self.nav()|trim %}
+  {% set nav_current %}{% block nav %}{% endblock %}{% endset %}
+  {%- set nav_current = nav_current|trim %}
   <div class="app-shell">
     <input type="checkbox" id="nav-toggle" class="visually-hidden" aria-label="Toggle navigation">
     {% if user %}{% include "partials/sidebar.html" %}{% endif %}
@@ -44,8 +45,5 @@
 
     {% if user %}<label for="nav-toggle" class="scrim" aria-hidden="true"></label>{% endif %}
   </div>
-
-  {# Each page sets its section: home / messages / social / team #}
-  {% block nav %}{% endblock %}
 </body>
 </html>
