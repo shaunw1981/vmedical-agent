@@ -23,6 +23,7 @@ from fastapi.responses import (
     FileResponse,
     HTMLResponse,
     JSONResponse,
+    PlainTextResponse,
     RedirectResponse,
 )
 from fastapi.middleware.cors import CORSMiddleware
@@ -54,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.55.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.56.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3182,6 +3183,38 @@ def insurance_list(request: Request, status: str = "", provider: str = "",
         overdue_weeks=INSURANCE_OVERDUE_WEEKS,
         today=today.isoformat(),
         flash=request.session.pop("insurance_flash", None)))
+
+
+@app.get("/insurance/export.csv")
+def insurance_export(request: Request, status: str = "", provider: str = "",
+                     month: str = "", q: str = "", flag: str = ""):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    import csv
+    import io
+    from datetime import date, timedelta
+    cutoff = (date.today() - timedelta(weeks=INSURANCE_OVERDUE_WEEKS)).isoformat()
+    claims = db.list_insurance_claims(
+        status=status, provider=provider, month=month, q=q.strip(),
+        overdue_before=(cutoff if flag == "overdue" else ""))
+    buf = io.StringIO()
+    w = csv.writer(buf)
+    w.writerow(["Date", "Provider", "Patient", "Amount", "Submitted", "Status",
+                "Direct Deposit Date", "Cheque Date", "Reference #", "Notes"])
+    for c in claims:
+        w.writerow([
+            (c.get("claim_date") or "")[:10], c.get("provider") or "",
+            c.get("patient_name") or "",
+            ("%.2f" % c["amount"]) if c.get("amount") is not None else "",
+            "Yes" if c.get("submitted") else "", c.get("status") or "",
+            (c.get("direct_deposit_date") or "")[:10], (c.get("cheque_date") or "")[:10],
+            c.get("claim_ref") or "", (c.get("notes") or "").replace("\n", " ").strip(),
+        ])
+    label = month or ("overdue" if flag == "overdue" else (status.lower() if status else "all"))
+    fname = f"insurance-claims-{label}.csv"
+    return PlainTextResponse(buf.getvalue(), media_type="text/csv",
+                             headers={"Content-Disposition": f'attachment; filename="{fname}"'})
 
 
 @app.post("/insurance")

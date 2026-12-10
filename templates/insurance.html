@@ -2,9 +2,19 @@
 {% block title %}Insurance · Valley Medical{% endblock %}
 {% block nav %}insurance{% endblock %}
 {% block content %}
+  {% set qs = [] %}
+  {% if f_status %}{% set _ = qs.append('status=' + f_status) %}{% endif %}
+  {% if f_provider %}{% set _ = qs.append('provider=' + f_provider) %}{% endif %}
+  {% if f_month %}{% set _ = qs.append('month=' + f_month) %}{% endif %}
+  {% if f_q %}{% set _ = qs.append('q=' + (f_q|urlencode)) %}{% endif %}
+  {% if f_flag %}{% set _ = qs.append('flag=' + f_flag) %}{% endif %}
+  {% set export_url = '/insurance/export.csv' + ('?' + qs|join('&') if qs else '') %}
   <div class="page-head">
     <h1 style="margin:0">Insurance claims</h1>
-    <a class="btn ghost" href="/insurance/settings">Providers</a>
+    <div style="display:flex;gap:.5rem">
+      <a class="btn ghost" href="{{ export_url }}">⤓ Export CSV</a>
+      <a class="btn ghost" href="/insurance/settings">Providers</a>
+    </div>
   </div>
   <p class="muted" style="margin:.1rem 0 1rem">
     The claims register — the digital version of the Red Book. Log a claim here, or let it flow
