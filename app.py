@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.49.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.50.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2408,6 +2408,21 @@ async def questionnaire_submit(request: Request, token: str):
         except Exception:  # noqa: BLE001
             sig_rel = ""
     db.submit_questionnaire(token, data, signed_name=signed_name, signature_path=sig_rel)
+
+    # Carry the patient's own identity/contact answers onto the record so the
+    # header stays current. Fill only blanks — never clobber what the clinic
+    # already has on file. The full set of answers lives on the record via the
+    # "Patient information" card either way.
+    try:
+        sync = health_forms.patient_sync_fields(q["form_key"], data)
+        if sync:
+            cur = db.get_patient(q["patient_id"]) or {}
+            fill = {c: v for c, v in sync.items() if not (cur.get(c) or "").strip()}
+            if fill:
+                db.update_patient(q["patient_id"], **fill)
+    except Exception:  # noqa: BLE001 — a sync hiccup must not fail the submission
+        pass
+
     return templates.TemplateResponse(
         "health_form_done.html", {"request": request, "state": "thanks", "brand": form["brand"]})
 
@@ -2734,10 +2749,34 @@ def patient_detail(request: Request, patient_id: int):
                            "submitted_at": x["submitted_at"]}
             break   # newest first
 
+    # The patient's answers, rendered section-by-section onto the record. We
+    # show the most recent submitted questionnaire; empty fields are hidden
+    # until the user ticks "Show hidden fields".
+    patient_info = None
+    for x in db.list_patient_questionnaires(patient_id):
+        if x["status"] == "submitted":
+            form = health_forms.get_form(x["form_key"])
+            if not form:
+                continue
+            full = db.get_questionnaire(x["id"])
+            try:
+                d = json.loads(full.get("data") or "{}")
+            except (TypeError, ValueError):
+                d = {}
+            sections = health_forms.render_submission(form, d)
+            answered = sum(1 for s in sections for r in s["rows"] if r["answered"])
+            total = sum(len(s["rows"]) for s in sections)
+            patient_info = {"sections": sections, "brand": form["brand"],
+                            "title": form["title"], "qid": x["id"],
+                            "submitted_at": x["submitted_at"],
+                            "answered": answered, "hidden": total - answered}
+            break   # newest first
+
     return templates.TemplateResponse(
         "patient_detail.html",
         _ctx(request, user, patient=patient, label=_patient_label(patient),
              patient_bmi=patient_bmi,
+             patient_info=patient_info,
              photo_positions=pos_positions, photo_rows=photo_rows,
              photo_count=len(photos_rows),
              timeline=timeline, documents=documents,

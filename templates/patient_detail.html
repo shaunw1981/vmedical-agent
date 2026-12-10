@@ -144,6 +144,64 @@
     {% endif %}
   </div>
 
+  {# ---- Patient information (from the latest submitted questionnaire) ---- #}
+  {% if patient_info %}
+  <div class="card" id="patient-info">
+    <input type="checkbox" class="pi-toggle" id="pi-showall">
+    <div class="pi-top">
+      <div>
+        <h2 style="font-size:1.1rem;margin:0;color:#5E6B51">Patient information</h2>
+        <p class="muted" style="margin:.2rem 0 0;font-size:.8rem">
+          From the {{ patient_info.brand }} {{ patient_info.title }}{% if patient_info.submitted_at %} ·
+          submitted {{ patient_info.submitted_at[:10] }}{% endif %} ·
+          <a href="/patients/{{ patient.id }}/questionnaires/{{ patient_info.qid }}" target="_blank" rel="noopener">full form ↗</a></p>
+      </div>
+      {% if patient_info.hidden %}
+      <label class="pi-check" for="pi-showall"><span class="pi-box"></span> Show hidden fields
+        <span class="muted">({{ patient_info.hidden }})</span></label>
+      {% endif %}
+    </div>
+    <div class="pi-body">
+      {% for sec in patient_info.sections %}
+      {% set shown = sec.rows | selectattr('answered') | list %}
+      <h3 class="pi-sec{% if not shown %} pi-empty{% endif %}">{{ sec.title }}</h3>
+      {% for r in sec.rows %}
+      <div class="pi-row{% if r.sub %} pi-sub{% endif %}{% if not r.answered %} pi-empty{% endif %}">
+        <span class="k">{{ r.label }}</span>
+        <span class="v">
+          {%- if r.list -%}{% if r.value %}{{ r.value | join('\n') }}{% else %}—{% endif %}
+          {%- else -%}{{ r.value if r.value else '—' }}{%- endif -%}
+        </span>
+      </div>
+      {% endfor %}
+      {% endfor %}
+    </div>
+  </div>
+  <style>
+    #patient-info .pi-toggle{ position:absolute; left:-9999px; }
+    #patient-info .pi-top{ display:flex; justify-content:space-between; align-items:flex-start;
+      gap:1rem; flex-wrap:wrap; margin-bottom:.4rem; }
+    #patient-info .pi-check{ font-size:.82rem; display:inline-flex; align-items:center; gap:.4rem;
+      cursor:pointer; user-select:none; white-space:nowrap; }
+    #patient-info .pi-box{ width:16px; height:16px; border:1.5px solid var(--brand); border-radius:4px;
+      display:inline-block; position:relative; }
+    #patient-info .pi-toggle:checked ~ .pi-top .pi-check .pi-box{ background:var(--brand); }
+    #patient-info .pi-toggle:checked ~ .pi-top .pi-check .pi-box::after{ content:"✓"; color:#fff;
+      font-size:12px; position:absolute; top:-2px; left:2px; }
+    #patient-info .pi-sec{ font-size:.72rem; text-transform:uppercase; letter-spacing:.04em;
+      color:var(--brand-strong); margin:1rem 0 .1rem; }
+    #patient-info .pi-row{ display:flex; justify-content:space-between; gap:1rem; padding:.32rem 0;
+      border-top:1px solid #f0f2ed; font-size:.9rem; }
+    #patient-info .pi-row .k{ color:var(--muted); flex:0 0 46%; }
+    #patient-info .pi-row .v{ flex:1; text-align:right; white-space:pre-wrap; }
+    #patient-info .pi-sub .k{ padding-left:.9rem; }
+    #patient-info .pi-empty{ display:none; }
+    #patient-info .pi-toggle:checked ~ .pi-body .pi-empty{ display:flex; }
+    #patient-info .pi-toggle:checked ~ .pi-body h3.pi-empty{ display:block; }
+    #patient-info .pi-empty .v{ color:#c7ccc0; }
+  </style>
+  {% endif %}
+
   {# ---- BMI (from the Dion Davidson questionnaire) ---- #}
   {% if patient_bmi %}
   <div class="card" id="bmi">

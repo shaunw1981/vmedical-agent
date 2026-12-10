@@ -405,3 +405,128 @@ def parse_submission(form: dict, get, getlist) -> dict:
                         out.append(row)
                 data[k] = out
     return data
+
+
+# --- Reading a stored submission back out -----------------------------------
+
+# Which questionnaire answers map onto the patient record's own columns. Listed
+# in priority order; the first non-empty answer wins. Height/weight have no
+# column (they live in the submission JSON and drive the BMI card).
+_PATIENT_SYNC = {
+    "valley-medical": {
+        "first_name": ["first_name"],
+        "last_name": ["last_name"],
+        "email": ["email"],
+        "phone": ["cell_phone", "home_phone", "work_phone"],
+        "dob": ["dob"],
+    },
+    "dion-davidson": {
+        "email": ["email"],
+        "phone": ["cell_phone", "home_phone", "work_phone", "best_number"],
+        "dob": ["dob"],
+    },
+}
+
+
+def patient_sync_fields(form_key: str, data: dict) -> dict:
+    """{patient_column: value} the submission can contribute to the record.
+    Only non-empty string answers are returned; the caller decides whether to
+    overwrite existing values."""
+    out = {}
+    for col, keys in _PATIENT_SYNC.get(form_key, {}).items():
+        for k in keys:
+            v = data.get(k)
+            if isinstance(v, str) and v.strip():
+                out[col] = v.strip()
+                break
+    return out
+
+
+def _opt_label(field: dict, value):
+    for o in field.get("options", []):
+        if o.get("value") == value:
+            return o.get("label", value)
+    return value
+
+
+def _yn(v) -> str:
+    return {"yes": "Yes", "no": "No"}.get((v or "").lower(), (v or "").strip()) if isinstance(v, str) else ""
+
+
+def render_submission(form: dict, data: dict) -> list:
+    """Flatten a stored submission into display sections for the patient record:
+        [{"title": str, "rows": [{"label", "value", "answered", "sub"?, "list"?}]}]
+    Grouped field types (yn_rows / lr_rows / grid) expand into one row each, so
+    every answer shows as a plain label/value pair. `answered` is False for
+    blank answers, which the record hides until 'Show hidden fields' is on."""
+    data = data or {}
+    out = []
+    for sec in form["sections"]:
+        rows = []
+        for f in sec["fields"]:
+            t, k = f["type"], f.get("key")
+            label = f.get("label") or k
+            if t == "note":
+                continue
+            v = data.get(k)
+            if t in ("text", "textarea", "date", "number", "email", "tel"):
+                s = v.strip() if isinstance(v, str) else (str(v) if v not in (None, "") else "")
+                rows.append({"label": label, "value": s, "answered": bool(s)})
+            elif t == "radio":
+                rows.append({"label": label, "value": _opt_label(f, v) if v else "",
+                             "answered": bool(v)})
+            elif t == "yesno":
+                if isinstance(v, dict):
+                    ans, c = v.get("ans", ""), v.get("comment", "")
+                    disp = _yn(ans)
+                    disp = (disp + " — " + c) if (disp and c) else (disp or c)
+                    rows.append({"label": label, "value": disp, "answered": bool(ans or c)})
+                else:
+                    rows.append({"label": label, "value": _yn(v), "answered": bool(v)})
+            elif t == "checkbox":
+                rows.append({"label": label, "value": "Yes" if v else "", "answered": bool(v)})
+            elif t == "checklist":
+                sel = v.get("selected", []) if isinstance(v, dict) else []
+                det = v.get("details", {}) if isinstance(v, dict) else {}
+                labels = []
+                for val in sel:
+                    lbl = _opt_label(f, val)
+                    labels.append("%s (%s)" % (lbl, det[val]) if val in det else lbl)
+                rows.append({"label": label, "value": ", ".join(labels), "answered": bool(sel)})
+            elif t == "yn_rows":
+                for r in f["rows"]:
+                    e = v.get(r["key"], {}) if isinstance(v, dict) else {}
+                    ans, c = e.get("ans", ""), e.get("comment", "")
+                    disp = _yn(ans)
+                    disp = (disp + " — " + c) if (disp and c) else (disp or c)
+                    rows.append({"label": r["label"], "value": disp,
+                                 "answered": bool(ans or c), "sub": True})
+            elif t == "lr_rows":
+                for r in f["rows"]:
+                    sides = v.get(r["key"], []) if isinstance(v, dict) else []
+                    rows.append({"label": r["label"], "value": ", ".join(s.title() for s in sides),
+                                 "answered": bool(sides), "sub": True})
+            elif t == "grid":
+                for r in f["rows"]:
+                    cells = v.get(r["key"], {}) if isinstance(v, dict) else {}
+                    chosen = [c["label"] for c in f["columns"] if cells.get(c["key"])]
+                    rows.append({"label": r["label"], "value": ", ".join(chosen),
+                                 "answered": bool(chosen), "sub": True})
+            elif t == "repeater":
+                items = v if isinstance(v, list) else []
+                lines = []
+                for it in items:
+                    parts = []
+                    for s in f["subfields"]:
+                        sv = it.get(s["key"])
+                        if s["type"] == "checkbox":
+                            if sv:
+                                parts.append(s["label"])
+                        elif sv:
+                            parts.append("%s: %s" % (s["label"], sv))
+                    if parts:
+                        lines.append(" · ".join(parts))
+                rows.append({"label": label, "value": lines, "answered": bool(lines), "list": True})
+        if rows:
+            out.append({"title": sec["title"], "rows": rows})
+    return out
