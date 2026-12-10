@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.56.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.57.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -251,6 +251,26 @@ def dashboard(request: Request):
         ("New", status["new"], "#d8ded2"),
     ])
 
+    # Clinic widgets drawn from the newer features (shown to clinical staff).
+    from datetime import date, timedelta
+    clinic = {}
+    if config.can(user["role"], "manage_patients"):
+        cutoff = (date.today() - timedelta(weeks=INSURANCE_OVERDUE_WEEKS)).isoformat()
+        fu = db.insurance_followup_summary(cutoff)
+        overdue = db.list_insurance_claims(overdue_before=cutoff, limit=6)
+        for c in overdue:
+            try:
+                c["weeks_out"] = (date.today() - date.fromisoformat((c["claim_date"] or "")[:10])).days // 7
+            except ValueError:
+                c["weeks_out"] = None
+        clinic = {
+            "followup": fu, "overdue": overdue,
+            "patients": db.count_patients(),
+            "pending_q": db.count_questionnaires_pending(),
+            "pending_q_list": db.list_pending_questionnaires(5),
+            "overdue_weeks": INSURANCE_OVERDUE_WEEKS,
+        }
+
     return templates.TemplateResponse(
         "dashboard.html",
         _ctx(
@@ -266,6 +286,7 @@ def dashboard(request: Request):
             upcoming_appts=db.list_upcoming_appointments(5),
             upcoming_appts_count=db.count_upcoming_appointments(),
             fmt_appt=reminders.format_appt,
+            clinic=clinic,
         ),
     )
 

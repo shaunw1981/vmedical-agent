@@ -88,6 +88,76 @@
   </div>
   {% endif %}
 
+  {% if clinic %}
+  {# ---- Clinic snapshot (patients, claims, questionnaires) ---- #}
+  <div class="kpi-row">
+    <a class="kpi-tile dash-lnk" href="/patients">
+      <div class="k"><span>Patient records</span></div>
+      <div class="n">{{ '{:,}'.format(clinic.patients) }}</div></a>
+    <a class="kpi-tile dash-lnk" href="/insurance?status=Unpaid">
+      <div class="k"><span>Outstanding claims</span></div>
+      <div class="n">${{ '{:,.0f}'.format(clinic.followup.unpaid_total) }}</div>
+      <div class="sub">{{ clinic.followup.unpaid_count }} unpaid</div></a>
+    <a class="kpi-tile dash-lnk{{ ' alert' if clinic.followup.overdue_count }}" href="/insurance?flag=overdue">
+      <div class="k"><span>Overdue {{ clinic.overdue_weeks }}+ wks</span></div>
+      <div class="n">{{ clinic.followup.overdue_count }}</div>
+      <div class="sub">${{ '{:,.0f}'.format(clinic.followup.overdue_total) }} to chase</div></a>
+    <a class="kpi-tile dash-lnk" href="/patients">
+      <div class="k"><span>Forms awaiting</span></div>
+      <div class="n">{{ clinic.pending_q }}</div>
+      <div class="sub">sent, not completed</div></a>
+  </div>
+
+  {% if clinic.overdue %}
+  <div class="card">
+    <div class="page-head" style="margin-bottom:.4rem">
+      <h2 style="margin:0">Claims to follow up <span class="pill">{{ clinic.followup.overdue_count }}</span></h2>
+      <a class="muted" style="font-size:.85rem" href="/insurance?flag=overdue">See all →</a>
+    </div>
+    <div class="recent">
+      {% for c in clinic.overdue %}
+      <a class="recent-item" href="/insurance?flag=overdue">
+        <div class="avatar" style="width:36px;height:36px;font-size:.9rem">{{ (c.patient_name or '?')[0]|upper }}</div>
+        <div>
+          <div class="who">{{ c.patient_name or '—' }}</div>
+          <div class="meta">{{ c.provider or '—' }} · ${{ '%.2f'|format(c.amount) if c.amount is not none else '—' }} · {{ (c.claim_date or '')[:10] }}</div>
+        </div>
+        <div class="spacer"></div>
+        {% if c.weeks_out is not none %}<span class="tag new">{{ c.weeks_out }} wks</span>{% endif %}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  {% if clinic.pending_q_list %}
+  <div class="card">
+    <div class="page-head" style="margin-bottom:.4rem">
+      <h2 style="margin:0">Questionnaires awaiting completion <span class="pill">{{ clinic.pending_q }}</span></h2>
+    </div>
+    <div class="recent">
+      {% for q in clinic.pending_q_list %}
+      <a class="recent-item" href="/patients/{{ q.patient_id }}#questionnaires">
+        <div class="avatar" style="width:36px;height:36px;font-size:.9rem">{{ (q.first_name or q.last_name or '?')[0]|upper }}</div>
+        <div>
+          <div class="who">{{ (q.first_name ~ ' ' ~ q.last_name)|trim or ('Patient #' ~ q.patient_id) }}</div>
+          <div class="meta">{{ 'Valley Medical' if q.form_key == 'valley-medical' else ('Dion Davidson' if q.form_key == 'dion-davidson' else q.form_key) }} · sent {{ (q.created_at or '')[:10] }}</div>
+        </div>
+        <div class="spacer"></div>
+        <span class="tag new">Awaiting</span>
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+  <style>
+    a.dash-lnk{ text-decoration:none; color:inherit; transition:border-color .1s, box-shadow .1s; }
+    a.dash-lnk:hover{ border-color:#c7cdbf; box-shadow:0 1px 4px rgba(0,0,0,.06); }
+    .kpi-tile.alert{ border-color:#f0c9c2; } .kpi-tile.alert .n{ color:#b91c1c; }
+  </style>
+  {% endif %}
+
   <div class="card">
     <h2>What's here now</h2>
     <p class="muted" style="margin:.2rem 0 0">The after-hours phone line is handled by the AI

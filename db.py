@@ -1499,6 +1499,23 @@ def list_patient_questionnaires(patient_id: int) -> list[dict]:
             "FROM patient_questionnaires WHERE patient_id = ? ORDER BY id DESC", (patient_id,))]
 
 
+def count_questionnaires_pending() -> int:
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM patient_questionnaires WHERE status = 'sent'").fetchone()[0]
+
+
+def list_pending_questionnaires(limit: int = 6) -> list[dict]:
+    """Questionnaire links that were sent but not yet completed — so staff can
+    nudge the patient. Newest first."""
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT q.id, q.patient_id, q.form_key, q.created_at, "
+            "p.first_name, p.last_name "
+            "FROM patient_questionnaires q LEFT JOIN patients p ON p.id = q.patient_id "
+            "WHERE q.status = 'sent' ORDER BY q.id DESC LIMIT ?", (limit,))]
+
+
 def cancel_questionnaire(qid: int) -> None:
     with _connect() as conn:
         conn.execute("UPDATE patient_questionnaires SET status='cancelled' "
