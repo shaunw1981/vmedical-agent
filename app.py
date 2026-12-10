@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.51.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.52.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3201,7 +3201,7 @@ async def photos_upload(request: Request, patient_id: int = Form(...),
     photo_id = db.add_patient_photo(
         patient_id, position_id, position["name"], meta["orig_path"], meta["std_path"],
         meta["thumb_path"], meta["width"], meta["height"], meta["framing_score"],
-        meta["framing_note"], user["email"])
+        meta["framing_note"], user["email"], content_hash=meta.get("content_hash", ""))
     return {
         "ok": True, "photo_id": photo_id,
         "framing_score": meta["framing_score"], "framing_note": meta["framing_note"],

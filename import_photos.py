@@ -507,7 +507,7 @@ def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_b
         keys = keys[:limit]
 
     stats = {"patients_created": 0, "patients_matched": 0, "photos": 0,
-             "headshots": 0, "skipped_existing": 0, "errors": 0}
+             "headshots": 0, "skipped_existing": 0, "skipped_duplicate": 0, "errors": 0}
 
     LEDGER_FILE.parent.mkdir(parents=True, exist_ok=True)
     with LEDGER_FILE.open("a") as led:
@@ -565,8 +565,16 @@ def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_b
                         stats["skipped_existing"] += 1
                         continue
                     try:
+                        data = path.read_bytes()
+                        chash = photos_svc.std_hash(data, position)
+                        # Same image already on this patient (e.g. from the other
+                        # archive, under a different path) — skip, don't duplicate.
+                        if db.photo_hash_exists(patient["id"], chash):
+                            append_ledger(led, rel)
+                            stats["skipped_duplicate"] += 1
+                            continue
                         taken = datetime.strptime(iso_date, "%Y-%m-%d")
-                        meta = photos_svc.store(patient, position, path.read_bytes(),
+                        meta = photos_svc.store(patient, position, data,
                                                 taken_by=created_by, prev_std_rel=prev_std,
                                                 taken_at=taken)
                         db.add_patient_photo(
@@ -574,7 +582,8 @@ def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_b
                             meta["orig_path"], meta["std_path"], meta["thumb_path"],
                             meta["width"], meta["height"], meta["framing_score"],
                             meta["framing_note"], created_by,
-                            created_at=f"{iso_date}T00:00:00", source="import")
+                            created_at=f"{iso_date}T00:00:00", source="import",
+                            content_hash=chash)
                         prev_std = meta["std_path"]
                         append_ledger(led, rel)
                         stats["photos"] += 1
@@ -608,15 +617,22 @@ def commit(root: Path, mapping: dict[str, str], only: str, limit: int, created_b
                         stats["skipped_existing"] += 1
                         continue
                     try:
+                        data = p.read_bytes()
+                        chash = photos_svc.std_hash(data, position)
+                        if db.photo_hash_exists(patient["id"], chash):
+                            append_ledger(led, rel)
+                            stats["skipped_duplicate"] += 1
+                            continue
                         when = datetime.fromtimestamp(_safe_mtime(p))
-                        meta = photos_svc.store(patient, position, p.read_bytes(),
+                        meta = photos_svc.store(patient, position, data,
                                                 taken_by=created_by, taken_at=when)
                         db.add_patient_photo(
                             patient["id"], position["id"], position["name"],
                             meta["orig_path"], meta["std_path"], meta["thumb_path"],
                             meta["width"], meta["height"], meta["framing_score"],
                             meta["framing_note"], created_by,
-                            created_at=when.isoformat(timespec="seconds"), source="import")
+                            created_at=when.isoformat(timespec="seconds"), source="import",
+                            content_hash=chash)
                         append_ledger(led, rel)
                         stats["photos"] += 1
                     except Exception as exc:  # noqa: BLE001

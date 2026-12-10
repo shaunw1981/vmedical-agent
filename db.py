@@ -297,7 +297,8 @@ def init_db() -> None:
                 framing_score  INTEGER,         -- 0-100 similarity to the previous same-position shot
                 framing_note   TEXT,
                 taken_by       TEXT,
-                source         TEXT NOT NULL DEFAULT 'capture'  -- 'capture'|'import'
+                source         TEXT NOT NULL DEFAULT 'capture',  -- 'capture'|'import'
+                content_hash   TEXT             -- SHA-256 of the source image bytes
             );
 
             -- Clinical notes on a patient (local).
@@ -463,6 +464,12 @@ def init_db() -> None:
         if photo_cols and "source" not in photo_cols:
             # 'capture' (taken in-app) vs 'import' (bulk-imported from the archive)
             conn.execute("ALTER TABLE patient_photos ADD COLUMN source TEXT NOT NULL DEFAULT 'capture'")
+        if photo_cols and "content_hash" not in photo_cols:
+            # SHA-256 of the standardized image, so the same photo can't be
+            # imported twice even when it arrives from a different archive path.
+            conn.execute("ALTER TABLE patient_photos ADD COLUMN content_hash TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_patient_hash "
+                     "ON patient_photos (patient_id, content_hash)")
 
         # Seed the default photo positions once (if the table is empty). Order
         # matches the clinic's reference poses: A=front, B/C=side, D=back.
@@ -1247,7 +1254,8 @@ def add_patient_photo(patient_id: int, position_id: Optional[int], position_name
                       orig_path: str, std_path: str, thumb_path: str,
                       width: int, height: int, framing_score: Optional[int],
                       framing_note: str, taken_by: str,
-                      created_at: str = "", source: str = "capture") -> int:
+                      created_at: str = "", source: str = "capture",
+                      content_hash: str = "") -> int:
     # created_at carries the real capture date for imported photos (so the
     # timeline and "most recent = baseline" reflect when the shot was taken,
     # not when it was imported). Defaults to now for in-app captures.
@@ -1256,12 +1264,30 @@ def add_patient_photo(patient_id: int, position_id: Optional[int], position_name
         cur = conn.execute(
             "INSERT INTO patient_photos (created_at, patient_id, position_id, position_name, "
             "orig_path, std_path, thumb_path, width, height, framing_score, framing_note, "
-            "taken_by, source) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "taken_by, source, content_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (created_at, patient_id, position_id, position_name,
              orig_path, std_path, thumb_path, width, height, framing_score, framing_note,
-             taken_by, source or "capture"),
+             taken_by, source or "capture", content_hash or None),
         )
         return int(cur.lastrowid)
+
+
+def set_photo_content_hash(photo_id: int, content_hash: str) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE patient_photos SET content_hash = ? WHERE id = ?",
+                     (content_hash or None, photo_id))
+
+
+def photo_hash_exists(patient_id: int, content_hash: str) -> bool:
+    """True if this patient already has a photo with the same source-image
+    content hash — used by the importer to skip the same photo arriving from a
+    different archive path (which the path-based ledger can't catch)."""
+    if not content_hash:
+        return False
+    with _connect() as conn:
+        return conn.execute(
+            "SELECT 1 FROM patient_photos WHERE patient_id = ? AND content_hash = ? LIMIT 1",
+            (patient_id, content_hash)).fetchone() is not None
 
 
 def get_patient_photo(photo_id: int) -> Optional[dict]:

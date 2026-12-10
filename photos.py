@@ -111,14 +111,7 @@ def store(patient: dict, position: dict, image_bytes: bytes, taken_by: str = "",
     aspect_h = int(position.get("aspect_h") or 4)
     pos_slug = position.get("slug") or _slug(position.get("name") or "position")
 
-    img = Image.open(io.BytesIO(image_bytes))
-    img = ImageOps.exif_transpose(img)           # honour phone orientation
-    if img.mode not in ("RGB", "L"):
-        img = img.convert("RGB")
-
-    # Standardized crop to the position ratio.
-    std = _cover_crop(img, aspect_w, aspect_h)
-    std.thumbnail((_STD_LONG_EDGE, _STD_LONG_EDGE), Image.LANCZOS)
+    img, std = _standardize(image_bytes, aspect_w, aspect_h)
     w, h = std.size
 
     thumb = std.copy()
@@ -152,7 +145,38 @@ def store(patient: dict, position: dict, image_bytes: bytes, taken_by: str = "",
     return {
         "orig_path": orig_rel, "std_path": std_rel, "thumb_path": thumb_rel,
         "width": w, "height": h, "framing_score": score, "framing_note": note,
+        "content_hash": _std_sha(std),
     }
+
+
+def _standardize(image_bytes: bytes, aspect_w: int, aspect_h: int):
+    """Shared first half of store(): orient, convert, cover-crop to the position
+    ratio and downscale to the standard long edge. Returns (orig_img, std_img)."""
+    img = Image.open(io.BytesIO(image_bytes))
+    img = ImageOps.exif_transpose(img)           # honour phone orientation
+    if img.mode not in ("RGB", "L"):
+        img = img.convert("RGB")
+    std = _cover_crop(img, aspect_w, aspect_h)
+    std.thumbnail((_STD_LONG_EDGE, _STD_LONG_EDGE), Image.LANCZOS)
+    return img, std
+
+
+def _std_sha(std_img) -> str:
+    import hashlib
+    buf = io.BytesIO()
+    std_img.convert("RGB").save(buf, "JPEG", quality=90)
+    return hashlib.sha256(buf.getvalue()).hexdigest()
+
+
+def std_hash(image_bytes: bytes, position: dict) -> str:
+    """Content hash of the *standardized* image for a position — the same value
+    store() records in its meta, and the same as hashing the saved std file.
+    Lets the importer detect a photo it already has, even from another archive
+    path or a re-encoded copy that crops to identical pixels."""
+    aspect_w = int(position.get("aspect_w") or 3)
+    aspect_h = int(position.get("aspect_h") or 4)
+    _img, std = _standardize(image_bytes, aspect_w, aspect_h)
+    return _std_sha(std)
 
 
 def rebuild_thumb(src_rel: str, thumb_rel: str, aspect_w: int = 3, aspect_h: int = 4) -> bool:
