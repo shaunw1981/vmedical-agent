@@ -362,6 +362,38 @@ def init_db() -> None:
                 created_by    TEXT
             );
 
+            -- Insurance PAF claims register (replaces the monthly "Red Book"
+            -- spreadsheet). One row per claim submitted to a provider.
+            CREATE TABLE IF NOT EXISTS insurance_claims (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at     TEXT NOT NULL,
+                updated_at     TEXT NOT NULL,
+                patient_id     INTEGER,            -- matched record, if any
+                patient_name   TEXT,               -- as entered (kept even if unmatched)
+                provider       TEXT,               -- provider code (see insurance_providers)
+                amount         REAL,
+                claim_date     TEXT,               -- 'YYYY-MM-DD'
+                submitted      INTEGER NOT NULL DEFAULT 0,   -- submission progress
+                status         TEXT NOT NULL DEFAULT 'Unpaid',  -- 'Unpaid'|'Paid'
+                direct_deposit_date TEXT,
+                cheque_date    TEXT,
+                claim_ref      TEXT,               -- insurer reference number
+                notes          TEXT,
+                measurement_id INTEGER,            -- fitting that generated it, if any
+                source         TEXT NOT NULL DEFAULT 'manual',  -- 'manual'|'import'|'fitting'
+                created_by     TEXT
+            );
+
+            -- The provider dropdown for claims (and the compression billing
+            -- header). Seeded from the spreadsheet's codes; editable in Settings.
+            CREATE TABLE IF NOT EXISTS insurance_providers (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                code        TEXT NOT NULL,
+                label       TEXT,
+                sort_order  INTEGER NOT NULL DEFAULT 0,
+                active      INTEGER NOT NULL DEFAULT 1
+            );
+
             -- Document / file attachments on a patient. Files live on disk;
             -- this table records metadata + the local path.
             CREATE TABLE IF NOT EXISTS patient_documents (
@@ -487,6 +519,16 @@ def init_db() -> None:
                 "aspect_h, guide_image, sort_order, active) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)",
                 [(now, *d) for d in defaults],
             )
+
+        # Seed the insurance providers once, from the clinic's spreadsheet codes.
+        if not conn.execute("SELECT COUNT(*) FROM insurance_providers").fetchone()[0]:
+            seed = [("BC", "Blue Cross"), ("CL", "Canada Life"), ("GH", "GreenShield"),
+                    ("GS", "GroupSource"), ("CL-DR", "Canada Life — Dr"),
+                    ("Chambers", "Chambers Plan"), ("BC-VAC", "Blue Cross — VAC"),
+                    ("PC", "Patient copay / private")]
+            conn.executemany(
+                "INSERT INTO insurance_providers (code, label, sort_order, active) "
+                "VALUES (?, ?, ?, 1)", [(c, l, i * 10) for i, (c, l) in enumerate(seed)])
 
 
 # --- Users -------------------------------------------------------------------
@@ -1531,6 +1573,144 @@ def set_garment_profile(patient_id: int, profile_json: str) -> None:
     with _connect() as conn:
         conn.execute("UPDATE patients SET garment_profile = ?, updated_at = ? WHERE id = ?",
                      (profile_json or None, datetime.now().isoformat(timespec="seconds"), patient_id))
+
+
+# --- Insurance providers (the dropdown) --------------------------------------
+def list_insurance_providers(active_only: bool = True) -> list[dict]:
+    q = "SELECT * FROM insurance_providers"
+    if active_only:
+        q += " WHERE active = 1"
+    q += " ORDER BY sort_order, code"
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(q)]
+
+
+def add_insurance_provider(code: str, label: str = "") -> int:
+    code = (code or "").strip()
+    if not code:
+        return 0
+    with _connect() as conn:
+        nxt = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM insurance_providers").fetchone()[0]
+        cur = conn.execute("INSERT INTO insurance_providers (code, label, sort_order, active) "
+                           "VALUES (?, ?, ?, 1)", (code, (label or "").strip(), nxt))
+        return int(cur.lastrowid)
+
+
+def update_insurance_provider(provider_id: int, **fields) -> None:
+    allowed = {k: v for k, v in fields.items() if k in ("code", "label", "sort_order", "active")}
+    if not allowed:
+        return
+    cols = ", ".join(f"{k} = ?" for k in allowed)
+    with _connect() as conn:
+        conn.execute(f"UPDATE insurance_providers SET {cols} WHERE id = ?",
+                     (*allowed.values(), provider_id))
+
+
+def delete_insurance_provider(provider_id: int) -> None:
+    # Soft-delete: keep historical claims readable, just drop it from the picker.
+    with _connect() as conn:
+        conn.execute("UPDATE insurance_providers SET active = 0 WHERE id = ?", (provider_id,))
+
+
+# --- Insurance claims register -----------------------------------------------
+_CLAIM_FIELDS = ("patient_id", "patient_name", "provider", "amount", "claim_date",
+                 "submitted", "status", "direct_deposit_date", "cheque_date",
+                 "claim_ref", "notes", "measurement_id", "source")
+
+
+def _clean_claim(fields: dict) -> dict:
+    out = {}
+    for k in _CLAIM_FIELDS:
+        if k not in fields:
+            continue
+        v = fields[k]
+        if k == "amount":
+            try:
+                v = float(str(v).replace("$", "").replace(",", "").strip()) if v not in (None, "") else None
+            except (TypeError, ValueError):
+                v = None
+        elif k in ("submitted",):
+            v = 1 if v in (1, "1", True, "on", "true", "yes") else 0
+        elif k in ("patient_id", "measurement_id"):
+            v = int(v) if str(v or "").strip().isdigit() else None
+        elif isinstance(v, str):
+            v = v.strip()
+        out[k] = v
+    return out
+
+
+def add_insurance_claim(created_by: str = "", **fields) -> int:
+    vals = _clean_claim(fields)
+    now = datetime.now().isoformat(timespec="seconds")
+    cols = list(vals.keys())
+    with _connect() as conn:
+        cur = conn.execute(
+            f"INSERT INTO insurance_claims (created_at, updated_at, created_by, {', '.join(cols)}) "
+            f"VALUES (?, ?, ?, {', '.join('?' for _ in cols)})",
+            (now, now, created_by, *[vals[c] for c in cols]))
+        return int(cur.lastrowid)
+
+
+def update_insurance_claim(claim_id: int, **fields) -> None:
+    vals = _clean_claim(fields)
+    if not vals:
+        return
+    vals["updated_at"] = datetime.now().isoformat(timespec="seconds")
+    cols = ", ".join(f"{k} = ?" for k in vals)
+    with _connect() as conn:
+        conn.execute(f"UPDATE insurance_claims SET {cols} WHERE id = ?",
+                     (*vals.values(), claim_id))
+
+
+def get_insurance_claim(claim_id: int) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM insurance_claims WHERE id = ?", (claim_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_insurance_claim(claim_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM insurance_claims WHERE id = ?", (claim_id,))
+
+
+def list_insurance_claims(status: str = "", provider: str = "", month: str = "",
+                          q: str = "", patient_id: Optional[int] = None,
+                          limit: int = 1000) -> list[dict]:
+    where, params = [], []
+    if status:
+        where.append("status = ?"); params.append(status)
+    if provider:
+        where.append("provider = ?"); params.append(provider)
+    if month:   # 'YYYY-MM'
+        where.append("substr(claim_date, 1, 7) = ?"); params.append(month)
+    if patient_id:
+        where.append("patient_id = ?"); params.append(patient_id)
+    if q:
+        where.append("(patient_name LIKE ? OR claim_ref LIKE ? OR notes LIKE ?)")
+        params += [f"%{q}%", f"%{q}%", f"%{q}%"]
+    sql = "SELECT * FROM insurance_claims"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    sql += " ORDER BY (claim_date IS NULL), claim_date DESC, id DESC LIMIT ?"
+    params.append(limit)
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params)]
+
+
+def insurance_claim_months() -> list[str]:
+    with _connect() as conn:
+        return [r[0] for r in conn.execute(
+            "SELECT DISTINCT substr(claim_date, 1, 7) m FROM insurance_claims "
+            "WHERE claim_date IS NOT NULL AND claim_date != '' ORDER BY m DESC")]
+
+
+def insurance_summary(claims: list[dict]) -> dict:
+    total = sum((c.get("amount") or 0) for c in claims)
+    unpaid = [c for c in claims if (c.get("status") or "") != "Paid"]
+    unpaid_amt = sum((c.get("amount") or 0) for c in unpaid)
+    return {"count": len(claims), "total": round(total, 2),
+            "unpaid_count": len(unpaid), "unpaid_total": round(unpaid_amt, 2),
+            "paid_count": len(claims) - len(unpaid)}
 
 
 # --- Charlie learnings (review-then-learn queue) -----------------------------

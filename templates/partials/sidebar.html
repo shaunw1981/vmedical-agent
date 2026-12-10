@@ -48,6 +48,9 @@
     {% if can(user.role, 'view_reminders') %}
     <a class="nav-link {{ 'active' if nav_current == 'reminders' }}" href="/reminders">Reminders</a>
     {% endif %}
+    {% if can(user.role, 'manage_patients') %}
+    <a class="nav-link {{ 'active' if nav_current == 'insurance' }}" href="/insurance">Insurance</a>
+    {% endif %}
   </nav>
 
   <nav class="nav-group">

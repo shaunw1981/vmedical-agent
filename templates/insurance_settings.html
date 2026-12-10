@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Insurance providers · Valley Medical{% endblock %}
+{% block nav %}insurance{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 style="margin:0">Insurance providers</h1>
+    <a class="btn ghost" href="/insurance">← Back to claims</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1.1rem">
+    These are the options in the Provider dropdown on claims and on a patient's compression
+    billing details. Removing one keeps it on existing claims — it just hides it from the picker.</p>
+
+  <div class="card" style="max-width:640px">
+    <div class="prov-head"><span>Code</span><span>Label</span><span>Active</span><span></span></div>
+    {% for p in providers %}
+    <form method="post" action="/insurance/providers/{{ p.id }}" class="prov-row">
+      <input type="text" name="code" value="{{ p.code }}" class="c">
+      <input type="text" name="label" value="{{ p.label or '' }}" class="l">
+      <label class="ctr"><input type="checkbox" name="active" value="1" {{ 'checked' if p.active }}></label>
+      <span class="acts">
+        <button class="btn secondary sm" type="submit">Save</button>
+        <button class="btn ghost sm" type="submit" name="action" value="delete"
+                onclick="return confirm('Hide this provider from the picker?')">Remove</button>
+      </span>
+    </form>
+    {% endfor %}
+
+    <form method="post" action="/insurance/providers" class="prov-add">
+      <input type="text" name="code" placeholder="Code (e.g. BC)" required>
+      <input type="text" name="label" placeholder="Label (e.g. Blue Cross)">
+      <button class="btn" type="submit">+ Add provider</button>
+    </form>
+  </div>
+
+  <style>
+    .prov-head{ display:grid; grid-template-columns:90px 1fr 54px auto; gap:.5rem; align-items:center;
+      padding:0 .2rem .4rem; color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; }
+    .prov-row{ display:grid; grid-template-columns:90px 1fr 54px auto; gap:.5rem; align-items:center;
+      padding:.4rem .2rem; border-top:1px solid #eef1ea; }
+    .prov-row input[type=text]{ border:1px solid var(--line); border-radius:7px; padding:.4rem .45rem;
+      font-size:.88rem; background:var(--surface,#fff); color:inherit; width:100%; box-sizing:border-box; }
+    .prov-row .ctr{ text-align:center; } .prov-row .acts{ display:flex; gap:.35rem; }
+    .prov-add{ display:flex; gap:.5rem; flex-wrap:wrap; margin-top:1rem; padding-top:1rem; border-top:1px solid var(--line); }
+    .prov-add input{ padding:.55rem .6rem; border:1px solid var(--line); border-radius:9px; background:var(--surface,#fff); color:inherit; }
+    .btn.sm{ padding:.3rem .6rem; font-size:.8rem; }
+  </style>
+{% endblock %}

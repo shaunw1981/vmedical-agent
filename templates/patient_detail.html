@@ -321,7 +321,17 @@
       <summary>Insurance &amp; billing details{% if garment_profile.insurance_co %} — <span class="muted">{{ garment_profile.insurance_co }}</span>{% endif %}</summary>
       <form method="post" action="/patients/{{ patient.id }}/garment-profile" class="mt-pgrid">
         {% set gp = garment_profile %}
-        {% for key, lbl in [('insurance_co','Insurance Co'),('policy_no','Policy #'),('group_no','Group #'),
+        <label class="mt-pfield"><span>Insurance Co / Provider</span>
+          <select name="insurance_co">
+            <option value="">— select —</option>
+            {% for p in insurance_providers %}
+            <option value="{{ p.code }}" {{ 'selected' if gp.get('insurance_co') == p.code }}>{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>
+            {% endfor %}
+            {% if gp.get('insurance_co') and gp.get('insurance_co') not in insurance_providers|map(attribute='code')|list %}
+            <option value="{{ gp.get('insurance_co') }}" selected>{{ gp.get('insurance_co') }}</option>
+            {% endif %}
+          </select></label>
+        {% for key, lbl in [('policy_no','Policy #'),('group_no','Group #'),
             ('pairs_covered','# Pairs covered'),('deductible','Deductible %'),('consecutive_year','Consecutive Year'),
             ('calendar_year','Calendar Year'),('direct_billing','Direct Billing'),('dnd','DND'),('rcmp','RCMP'),
             ('va','VA'),('sales_rep','Sales Rep')] %}
@@ -330,6 +340,22 @@
         <div style="grid-column:1/-1;margin-top:.3rem"><button class="btn secondary" type="submit">Save details</button></div>
       </form>
     </details>
+
+    {% if patient_claims %}
+    <div class="pc-claims">
+      <div class="pc-claims-h">Insurance claims <span class="muted">({{ patient_claims|length }})</span>
+        <a href="/insurance?q={{ label|urlencode }}" class="muted" style="font-size:.8rem;font-weight:400">open in register ↗</a></div>
+      {% for c in patient_claims %}
+      <div class="pc-claim">
+        <span class="pc-prov">{{ c.provider or '—' }}</span>
+        <span>{{ c.claim_date or '—' }}</span>
+        <span>{{ '$%.2f'|format(c.amount) if c.amount is not none else '—' }}</span>
+        <span class="pc-st {{ 'paid' if c.status=='Paid' }}">{{ c.status }}</span>
+        {% if c.claim_ref %}<span class="muted">#{{ c.claim_ref }}</span>{% endif %}
+      </div>
+      {% endfor %}
+    </div>
+    {% endif %}
 
     {% if measurements %}
     <div class="mt-wrap">
@@ -511,8 +537,13 @@
     .mt-pgrid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.6rem; margin-top:.7rem; }
     .mt-pfield{ display:flex; flex-direction:column; gap:.25rem; }
     .mt-pfield > span{ font-size:.78rem; font-weight:600; color:var(--muted); }
-    .mt-pfield input{ width:100%; box-sizing:border-box; padding:.5rem .6rem; border:1px solid var(--line);
+    .mt-pfield input, .mt-pfield select{ width:100%; box-sizing:border-box; padding:.5rem .6rem; border:1px solid var(--line);
       border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.92rem; }
+    .pc-claims{ margin:.6rem 0; border:1px solid var(--line); border-radius:10px; padding:.5rem .7rem; }
+    .pc-claims-h{ font-weight:700; color:#5E6B51; font-size:.9rem; display:flex; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.3rem; }
+    .pc-claim{ display:flex; gap:.7rem; align-items:center; padding:.3rem 0; border-top:1px solid #f0f2ed; font-size:.86rem; flex-wrap:wrap; }
+    .pc-prov{ background:#eef1ec; border-radius:6px; padding:.1rem .4rem; font-weight:700; font-size:.78rem; }
+    .pc-st{ font-weight:600; color:#b45309; } .pc-st.paid{ color:#166534; }
     .mt-wrap{ overflow-x:auto; margin-top:.7rem; -webkit-overflow-scrolling:touch; }
     .mt{ border-collapse:collapse; font-size:.86rem; white-space:nowrap; min-width:100%; }
     .mt th{ text-align:center; font-size:.72rem; color:var(--muted); font-weight:700; padding:.4rem .5rem;

@@ -60,6 +60,30 @@
       </div>
     </div>
 
+    {% if not m %}
+    <div class="card mf-card">
+      <h2 class="mf-h2">Insurance claim</h2>
+      <label class="mf-check" style="margin-bottom:.4rem">
+        <input type="checkbox" name="claim_make" value="1" id="claim_make"> Sold compression stockings — log an insurance claim for this fitting</label>
+      <div class="mf-grid" id="claim_fields" style="opacity:.5">
+        <label class="mf-field"><span>Provider</span>
+          <select name="claim_provider">
+            <option value="">— select —</option>
+            {% for p in providers %}<option value="{{ p.code }}">{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>{% endfor %}
+          </select></label>
+        <label class="mf-field"><span>Amount ($)</span>
+          <input type="text" inputmode="decimal" name="claim_amount" placeholder="defaults to Billed above"></label>
+        <label class="mf-field"><span>Claim date</span>
+          <input type="date" name="claim_date" value="{{ today }}"></label>
+        <label class="mf-field"><span>Claim reference #</span>
+          <input type="text" name="claim_ref"></label>
+        <label class="mf-check" style="grid-column:1/-1">
+          <input type="checkbox" name="claim_submitted" value="1"> Already submitted to the provider</label>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:.5rem 0 0">This adds the claim to the Insurance register so you don't have to re-enter it there.</p>
+    </div>
+    {% endif %}
+
     <div class="card mf-card">
       <label class="mf-field"><span>Notes</span>
         <textarea name="notes" rows="3" placeholder="Anything else about this fitting…">{{ m.notes or '' if m else '' }}</textarea>
@@ -83,6 +107,10 @@
     .mf-field input, .mf-field textarea{ width:100%; box-sizing:border-box; padding:.7rem .75rem;
       border:1px solid var(--line); border-radius:10px; font-size:1.05rem; background:var(--surface,#fff); color:inherit; }
     .mf-date{ max-width:260px; }
+    .mf-field select{ width:100%; box-sizing:border-box; padding:.7rem .75rem; border:1px solid var(--line);
+      border-radius:10px; font-size:1.05rem; background:var(--surface,#fff); color:inherit; }
+    .mf-check{ display:flex; align-items:center; gap:.55rem; font-weight:600; font-size:.95rem; cursor:pointer; }
+    .mf-check input{ width:20px; height:20px; flex:0 0 auto; accent-color:#7D8B6E; }
     .mf-toggles{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.9rem; }
     .mf-toggle{ display:flex; align-items:center; gap:.6rem; padding:.7rem .8rem; border:1px solid var(--line);
       border-radius:10px; cursor:pointer; font-weight:600; font-size:.95rem; }
@@ -97,4 +125,12 @@
       .mf-actions .btn{ flex:1; text-align:center; }
     }
   </style>
+  <script>
+    (function(){
+      var cb = document.getElementById('claim_make'), box = document.getElementById('claim_fields');
+      if(!cb || !box) return;
+      function sync(){ box.style.opacity = cb.checked ? '1' : '.5'; }
+      cb.addEventListener('change', sync); sync();
+    })();
+  </script>
 {% endblock %}

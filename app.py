@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.52.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.53.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2782,6 +2782,8 @@ def patient_detail(request: Request, patient_id: int):
              timeline=timeline, documents=documents,
              measurements=db.list_patient_measurements(patient_id),
              garment_profile=_garment_profile(patient),
+             insurance_providers=db.list_insurance_providers(),
+             patient_claims=db.list_insurance_claims(patient_id=patient_id),
              can_photos=config.can(user["role"], "manage_photos"),
              questionnaires=db.list_patient_questionnaires(patient_id),
              questionnaire_forms=health_forms.form_choices(),
@@ -3027,7 +3029,8 @@ def patient_measurement_new(request: Request, patient_id: int):
     from datetime import date
     return templates.TemplateResponse("measurement_form.html", _ctx(
         request, user, patient=patient, label=_patient_label(patient),
-        m=None, today=date.today().isoformat()))
+        m=None, today=date.today().isoformat(),
+        providers=db.list_insurance_providers()))
 
 
 @app.get("/patients/{patient_id}/measurements/print", response_class=HTMLResponse)
@@ -3055,7 +3058,8 @@ def patient_measurement_edit(request: Request, patient_id: int, mid: int):
         return templates.TemplateResponse("403.html", _ctx(request, user), status_code=404)
     return templates.TemplateResponse("measurement_form.html", _ctx(
         request, user, patient=patient, label=_patient_label(patient),
-        m=m, today=m.get("measure_date") or ""))
+        m=m, today=m.get("measure_date") or "",
+        providers=db.list_insurance_providers()))
 
 
 @app.post("/patients/{patient_id}/measurements")
@@ -3067,9 +3071,27 @@ async def patient_measurement_create(request: Request, patient_id: int):
         return JSONResponse({"error": "unknown patient"}, status_code=404)
     form = await request.form()
     data = {k: form.get(k) for k in db._MEASUREMENT_FIELDS}
-    db.add_patient_measurement(patient_id, created_by=user["email"], **data)
-    request.session["patients_flash"] = {"ok": True, "msg": "Measurements added."}
+    mid = db.add_patient_measurement(patient_id, created_by=user["email"], **data)
+    msg = _maybe_log_fitting_claim(request, patient_id, mid, form, user)
+    request.session["patients_flash"] = {"ok": True, "msg": "Measurements added." + msg}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
+
+
+def _maybe_log_fitting_claim(request, patient_id, measurement_id, form, user) -> str:
+    """If the fitting form asked to log an insurance claim, create one linked to
+    this measurement. Returns a short suffix for the flash message."""
+    if not form.get("claim_make"):
+        return ""
+    patient = db.get_patient(patient_id) or {}
+    name = f"{patient.get('first_name','')} {patient.get('last_name','')}".strip()
+    amount = form.get("claim_amount") or form.get("billed") or ""
+    db.add_insurance_claim(
+        created_by=user["email"], patient_id=patient_id, patient_name=name,
+        provider=form.get("claim_provider"), amount=amount,
+        claim_date=form.get("claim_date") or form.get("measure_date"),
+        status="Unpaid", submitted=form.get("claim_submitted"),
+        claim_ref=form.get("claim_ref"), measurement_id=measurement_id, source="fitting")
+    return " Insurance claim logged."
 
 
 @app.post("/patients/{patient_id}/measurements/{mid}")
@@ -3112,6 +3134,106 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
     db.set_garment_profile(patient_id, json.dumps(data))
     request.session["patients_flash"] = {"ok": True, "msg": "Insurance & billing details saved."}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
+
+
+# --- Insurance PAF claims register ------------------------------------------
+@app.get("/insurance", response_class=HTMLResponse)
+def insurance_list(request: Request, status: str = "", provider: str = "",
+                   month: str = "", q: str = ""):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    claims = db.list_insurance_claims(status=status, provider=provider, month=month, q=q.strip())
+    from datetime import date
+    return templates.TemplateResponse("insurance.html", _ctx(
+        request, user, claims=claims, summary=db.insurance_summary(claims),
+        providers=db.list_insurance_providers(), months=db.insurance_claim_months(),
+        f_status=status, f_provider=provider, f_month=month, f_q=q,
+        today=date.today().isoformat(),
+        flash=request.session.pop("insurance_flash", None)))
+
+
+@app.post("/insurance")
+async def insurance_create(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    name = (form.get("patient_name") or "").strip()
+    if not name and (form.get("amount") or "").strip() == "":
+        request.session["insurance_flash"] = {"ok": False, "msg": "Add at least a patient name or amount."}
+        return RedirectResponse("/insurance", status_code=303)
+    pid = form.get("patient_id")
+    db.add_insurance_claim(
+        created_by=user["email"], patient_name=name,
+        patient_id=int(pid) if (pid or "").isdigit() else None,
+        provider=form.get("provider"), amount=form.get("amount"),
+        claim_date=form.get("claim_date"), status=form.get("status") or "Unpaid",
+        submitted=form.get("submitted"), claim_ref=form.get("claim_ref"),
+        notes=form.get("notes"), source="manual")
+    request.session["insurance_flash"] = {"ok": True, "msg": "Claim added."}
+    return RedirectResponse("/insurance", status_code=303)
+
+
+@app.post("/insurance/{cid:int}")
+async def insurance_update(request: Request, cid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    if not db.get_insurance_claim(cid):
+        return JSONResponse({"error": "unknown claim"}, status_code=404)
+    form = await request.form()
+    fields = {k: form.get(k) for k in ("provider", "amount", "claim_date", "status",
+                                       "direct_deposit_date", "cheque_date", "claim_ref",
+                                       "notes", "patient_name")}
+    fields["submitted"] = form.get("submitted")
+    db.update_insurance_claim(cid, **fields)
+    request.session["insurance_flash"] = {"ok": True, "msg": "Claim updated."}
+    back = form.get("back") or "/insurance"
+    return RedirectResponse(back, status_code=303)
+
+
+@app.post("/insurance/{cid:int}/delete")
+def insurance_delete(request: Request, cid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    db.delete_insurance_claim(cid)
+    request.session["insurance_flash"] = {"ok": True, "msg": "Claim removed."}
+    return RedirectResponse("/insurance", status_code=303)
+
+
+@app.get("/insurance/settings", response_class=HTMLResponse)
+def insurance_settings(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    return templates.TemplateResponse("insurance_settings.html", _ctx(
+        request, user, providers=db.list_insurance_providers(active_only=False)))
+
+
+@app.post("/insurance/providers")
+async def insurance_provider_add(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    db.add_insurance_provider(form.get("code") or "", form.get("label") or "")
+    return RedirectResponse("/insurance/settings", status_code=303)
+
+
+@app.post("/insurance/providers/{pid:int}")
+async def insurance_provider_update(request: Request, pid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    if form.get("action") == "delete":
+        db.delete_insurance_provider(pid)
+    else:
+        db.update_insurance_provider(pid, code=form.get("code"), label=form.get("label"),
+                                     active=1 if form.get("active") else 0)
+    return RedirectResponse("/insurance/settings", status_code=303)
 
 
 @app.post("/patients/{patient_id}/edit")

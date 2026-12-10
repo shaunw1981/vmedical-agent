@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Insurance · Valley Medical{% endblock %}
+{% block nav %}insurance{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 style="margin:0">Insurance claims</h1>
+    <a class="btn ghost" href="/insurance/settings">Providers</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">
+    The claims register — the digital version of the Red Book. Log a claim here, or let it flow
+    in automatically when you record a compression-stocking fitting on a patient's record.</p>
+
+  {% if flash %}
+  <div class="banner" style="{{ 'background:#dcfce7;border-color:#86efac;color:#166534' if flash.ok else 'background:#fee2e2;border-color:#fca5a5;color:#991b1b' }}">
+    {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  {# ---- Summary tiles ---- #}
+  <div class="ins-tiles">
+    <div class="ins-tile"><span class="n">{{ summary.count }}</span><span class="l">claims shown</span></div>
+    <div class="ins-tile"><span class="n">${{ '%.2f'|format(summary.total) }}</span><span class="l">total billed</span></div>
+    <div class="ins-tile warn"><span class="n">{{ summary.unpaid_count }}</span><span class="l">unpaid</span></div>
+    <div class="ins-tile warn"><span class="n">${{ '%.2f'|format(summary.unpaid_total) }}</span><span class="l">outstanding</span></div>
+  </div>
+
+  {# ---- Add a claim ---- #}
+  <details class="ins-add"{% if not claims %} open{% endif %}>
+    <summary>+ Add a claim</summary>
+    <form method="post" action="/insurance" class="ins-form">
+      <label><span>Patient</span><input type="text" name="patient_name" placeholder="Patient name" required></label>
+      <label><span>Provider</span>
+        <select name="provider">
+          <option value="">—</option>
+          {% for p in providers %}<option value="{{ p.code }}">{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>{% endfor %}
+        </select></label>
+      <label><span>Amount ($)</span><input type="text" inputmode="decimal" name="amount"></label>
+      <label><span>Date</span><input type="date" name="claim_date" value="{{ today }}"></label>
+      <label><span>Reference #</span><input type="text" name="claim_ref"></label>
+      <label><span>Status</span>
+        <select name="status"><option>Unpaid</option><option>Paid</option></select></label>
+      <label class="ins-chk"><input type="checkbox" name="submitted" value="1"> Submitted</label>
+      <label class="ins-wide"><span>Notes</span><input type="text" name="notes"></label>
+      <div class="ins-wide"><button class="btn" type="submit">Add claim</button></div>
+    </form>
+  </details>
+
+  {# ---- Filters ---- #}
+  <form method="get" action="/insurance" class="ins-filters">
+    <input type="search" name="q" value="{{ f_q }}" placeholder="Search patient, ref, notes…">
+    <select name="status" onchange="this.form.submit()">
+      <option value="">All statuses</option>
+      <option value="Unpaid" {{ 'selected' if f_status=='Unpaid' }}>Unpaid</option>
+      <option value="Paid" {{ 'selected' if f_status=='Paid' }}>Paid</option>
+    </select>
+    <select name="provider" onchange="this.form.submit()">
+      <option value="">All providers</option>
+      {% for p in providers %}<option value="{{ p.code }}" {{ 'selected' if f_provider==p.code }}>{{ p.code }}</option>{% endfor %}
+    </select>
+    <select name="month" onchange="this.form.submit()">
+      <option value="">All months</option>
+      {% for mo in months %}<option value="{{ mo }}" {{ 'selected' if f_month==mo }}>{{ mo }}</option>{% endfor %}
+    </select>
+    <button class="btn ghost" type="submit">Filter</button>
+    {% if f_q or f_status or f_provider or f_month %}<a class="btn ghost" href="/insurance">Clear</a>{% endif %}
+  </form>
+
+  {# ---- Table ---- #}
+  {% if claims %}
+  <div class="ins-wrap">
+    <table class="ins-table">
+      <thead><tr>
+        <th>Date</th><th>Provider</th><th>Patient</th><th>Amount</th><th>Sub.</th>
+        <th>Status</th><th>Deposit</th><th>Cheque</th><th>Ref #</th><th>Notes</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for c in claims %}
+      <tr class="{{ 'paid' if c.status=='Paid' else 'unpaid' }}">
+        <td class="nowrap">{{ c.claim_date or '—' }}</td>
+        <td><span class="prov">{{ c.provider or '—' }}</span></td>
+        <td>
+          {% if c.patient_id %}<a href="/patients/{{ c.patient_id }}">{{ c.patient_name or '—' }}</a>
+          {% else %}{{ c.patient_name or '—' }}{% endif %}
+        </td>
+        <td class="nowrap">{{ '$%.2f'|format(c.amount) if c.amount is not none else '—' }}</td>
+        <td class="ctr"><input type="checkbox" form="cf-{{ c.id }}" name="submitted" value="1" {{ 'checked' if c.submitted }}></td>
+        <td>
+          <select form="cf-{{ c.id }}" name="status" class="st {{ 'is-paid' if c.status=='Paid' }}">
+            <option {{ 'selected' if c.status=='Unpaid' }}>Unpaid</option>
+            <option {{ 'selected' if c.status=='Paid' }}>Paid</option>
+          </select>
+        </td>
+        <td><input form="cf-{{ c.id }}" type="date" name="direct_deposit_date" value="{{ (c.direct_deposit_date or '')[:10] }}" class="dt"></td>
+        <td><input form="cf-{{ c.id }}" type="date" name="cheque_date" value="{{ (c.cheque_date or '')[:10] }}" class="dt"></td>
+        <td><input form="cf-{{ c.id }}" type="text" name="claim_ref" value="{{ c.claim_ref or '' }}" class="ref"></td>
+        <td><input form="cf-{{ c.id }}" type="text" name="notes" value="{{ c.notes or '' }}" class="note" placeholder="—"></td>
+        <td class="nowrap">
+          <button class="btn secondary sm" type="submit" form="cf-{{ c.id }}">Save</button>
+          <button class="linkbtn" type="submit" form="cd-{{ c.id }}" title="Remove">🗑</button>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {# Hidden forms referenced by the row inputs via the form= attribute #}
+  {% for c in claims %}
+  <form id="cf-{{ c.id }}" method="post" action="/insurance/{{ c.id }}" hidden></form>
+  <form id="cd-{{ c.id }}" method="post" action="/insurance/{{ c.id }}/delete"
+        hidden onsubmit="return confirm('Remove this claim?')"></form>
+  {% endfor %}
+  <p class="muted" style="font-size:.8rem;margin:.6rem 0 0">Change a status, dates, ref # or notes inline, then press <b>Save</b> on that row.</p>
+  {% else %}
+  <p class="muted" style="margin:1.2rem 0">No claims match. Add one above, or clear the filters.</p>
+  {% endif %}
+
+  <style>
+    .ins-tiles{ display:grid; grid-template-columns:repeat(4,1fr); gap:.7rem; margin:0 0 1rem; }
+    .ins-tile{ background:var(--surface,#fff); border:1px solid var(--line); border-radius:12px; padding:.8rem .9rem;
+      display:flex; flex-direction:column; gap:.1rem; }
+    .ins-tile .n{ font-size:1.5rem; font-weight:800; line-height:1.1; }
+    .ins-tile .l{ font-size:.78rem; color:var(--muted); }
+    .ins-tile.warn .n{ color:#b45309; }
+    .ins-add{ background:var(--surface,#fff); border:1px solid var(--line); border-radius:12px; padding:.6rem .9rem; margin-bottom:1rem; }
+    .ins-add > summary{ cursor:pointer; font-weight:700; color:#5E6B51; }
+    .ins-form{ display:grid; grid-template-columns:repeat(4,1fr); gap:.6rem; margin-top:.8rem; }
+    .ins-form label{ display:flex; flex-direction:column; gap:.25rem; font-size:.78rem; color:var(--muted); font-weight:600; }
+    .ins-form input, .ins-form select{ padding:.55rem .6rem; border:1px solid var(--line); border-radius:9px;
+      font-size:.95rem; background:var(--surface,#fff); color:inherit; }
+    .ins-form .ins-wide{ grid-column:1/-1; }
+    .ins-form .ins-chk{ flex-direction:row; align-items:center; gap:.5rem; align-self:end; }
+    .ins-filters{ display:flex; gap:.5rem; flex-wrap:wrap; margin-bottom:.8rem; }
+    .ins-filters input[type=search]{ flex:1; min-width:180px; padding:.55rem .7rem; border:1px solid var(--line); border-radius:9px; background:var(--surface,#fff); color:inherit; }
+    .ins-filters select{ padding:.55rem .6rem; border:1px solid var(--line); border-radius:9px; background:var(--surface,#fff); color:inherit; }
+    .ins-wrap{ overflow-x:auto; border:1px solid var(--line); border-radius:12px; }
+    .ins-table{ border-collapse:collapse; width:100%; font-size:.86rem; min-width:1000px; }
+    .ins-table th{ text-align:left; padding:.55rem .5rem; background:#f3f5ef; color:#5E6B51; font-size:.74rem;
+      text-transform:uppercase; letter-spacing:.03em; position:sticky; top:0; }
+    .ins-table td{ padding:.35rem .5rem; border-top:1px solid #eef1ea; vertical-align:middle; }
+    .ins-table tr.unpaid td{ background:#fffdf5; }
+    .ins-table .nowrap{ white-space:nowrap; } .ins-table .ctr{ text-align:center; }
+    .ins-table .prov{ display:inline-block; background:#eef1ec; border-radius:6px; padding:.1rem .4rem; font-weight:700; font-size:.78rem; }
+    .ins-table input, .ins-table select{ border:1px solid var(--line); border-radius:7px; padding:.3rem .35rem; font-size:.84rem; background:var(--surface,#fff); color:inherit; }
+    .ins-table .dt{ width:130px; } .ins-table .ref{ width:100px; } .ins-table .note{ width:180px; }
+    .ins-table select.st.is-paid{ color:#166534; font-weight:700; }
+    .btn.sm{ padding:.3rem .6rem; font-size:.8rem; }
+    .linkbtn{ background:none; border:none; cursor:pointer; font-size:1rem; }
+    .banner{ border:1px solid; border-radius:10px; padding:.6rem .9rem; margin-bottom:1rem; }
+    @media (max-width:720px){ .ins-tiles{ grid-template-columns:1fr 1fr; } .ins-form{ grid-template-columns:1fr 1fr; } }
+  </style>
+{% endblock %}
