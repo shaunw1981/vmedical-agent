@@ -34,9 +34,9 @@ def _find_data_file() -> str:
     """Locate the claims JSON without the user having to move it: check this
     folder, then the usual download/desktop spots, newest match first."""
     home = os.path.expanduser("~")
-    search = [".", home,
-              os.path.join(home, "Downloads"), os.path.join(home, "Desktop"),
-              os.path.dirname(os.path.abspath(__file__))]
+    here = os.path.dirname(os.path.abspath(__file__))
+    search = [".", here, os.path.join(here, "macmini", "seed"),  # bundled with the deploy
+              home, os.path.join(home, "Downloads"), os.path.join(home, "Desktop")]
     hits = []
     for d in search:
         hits += glob.glob(os.path.join(d, DATA_NAME))
