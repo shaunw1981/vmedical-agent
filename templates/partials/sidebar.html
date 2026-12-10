@@ -20,32 +20,32 @@
   </div>
 
   <nav class="nav-group">
-    <div class="nav-heading">Summary</div>
-    <a class="nav-link {{ 'active' if nav_current == 'home' }}" href="/">Overview</a>
-    {% if can(user.role, 'use_charlie') %}
-    <a class="nav-link {{ 'active' if nav_current == 'charlie' }}" href="/charlie">Ask Charlie</a>
-    {% endif %}
+    <div class="nav-heading">Overview</div>
     {% if can(user.role, 'use_inbox') %}
     <a class="nav-link {{ 'active' if nav_current == 'inbox' }}" href="/inbox">
-      Inbox{% if inbox_count %}<span class="badge">{{ inbox_count }}</span>{% endif %}</a>
+      Incoming Texts{% if inbox_count %}<span class="badge">{{ inbox_count }}</span>{% endif %}</a>
     {% endif %}
     {% if can(user.role, 'view_messages') %}
     <a class="nav-link {{ 'active' if nav_current == 'messages' }}" href="/messages">
-      Messages{% if new_count %}<span class="badge">{{ new_count }}</span>{% endif %}</a>
+      Voice Messages{% if new_count %}<span class="badge">{{ new_count }}</span>{% endif %}</a>
     {% endif %}
+  </nav>
+
+  <nav class="nav-group">
+    <div class="nav-heading">Clinic</div>
     {% if can(user.role, 'manage_patients') %}
-    <a class="nav-link {{ 'active' if nav_current == 'patients' }}" href="/patients">Patients</a>
+    <a class="nav-link {{ 'active' if nav_current == 'patients' }}" href="/patients">Patient Records</a>
     {% endif %}
     {% if can(user.role, 'manage_photos') %}
     <a class="nav-link {{ 'active' if nav_current == 'photos' }}" href="/photos">Progress Photos</a>
     {% endif %}
-    {% if can(user.role, 'view_meetings') %}
-    <a class="nav-link {{ 'active' if nav_current == 'meetings' }}" href="/meetings">
-      Meetings{% if meetings_pending %}<span class="badge">{{ meetings_pending }}</span>{% endif %}</a>
-    {% endif %}
     {% if can(user.role, 'view_reminders') %}
     <a class="nav-link {{ 'active' if nav_current == 'reminders' }}" href="/reminders">Reminders</a>
     {% endif %}
+  </nav>
+
+  <nav class="nav-group">
+    <div class="nav-heading">Marketing</div>
     {% if can(user.role, 'view_social') %}
     <a class="nav-link {{ 'active' if nav_current == 'social' }}" href="/social">Social</a>
     {% endif %}
@@ -58,13 +58,20 @@
     {% if can(user.role, 'view_surveys') %}
     <a class="nav-link {{ 'active' if nav_current == 'surveys' }}" href="/surveys">Surveys</a>
     {% endif %}
+    {% if can(user.role, 'view_meetings') %}
+    <a class="nav-link {{ 'active' if nav_current == 'meetings' }}" href="/meetings">
+      Meetings{% if meetings_pending %}<span class="badge">{{ meetings_pending }}</span>{% endif %}</a>
+    {% endif %}
+  </nav>
+
+  <nav class="nav-group">
+    <div class="nav-heading">Admin</div>
     {% if can(user.role, 'manage_users') %}
     <a class="nav-link {{ 'active' if nav_current == 'team' }}" href="/admin/users">Team</a>
     {% endif %}
     {% if can(user.role, 'manage_settings') %}
     <a class="nav-link {{ 'active' if nav_current == 'status' }}" href="/status">Status</a>
     {% endif %}
+    <a class="nav-link logout" href="/logout">Log out</a>
   </nav>
-
-  <a class="nav-link logout" href="/logout">Log out</a>
 </aside>
