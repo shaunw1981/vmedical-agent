@@ -156,6 +156,33 @@ def ghl_contacts_enabled() -> bool:
     return bool(GHL_API_TOKEN and reminder_location_id())
 
 
+# --- Lightspeed X-Series (POS) -----------------------------------------------
+# VMedical's Lightspeed subdomain, e.g. "valleymedical" for
+# valleymedical.retail.lightspeed.app. Phase 1 uses a Personal token; OAuth
+# (client id/secret + refresh token) can be added later for multi-retailer use.
+LIGHTSPEED_DOMAIN_PREFIX = os.environ.get("LIGHTSPEED_DOMAIN_PREFIX", "").strip()
+LIGHTSPEED_PERSONAL_TOKEN = os.environ.get("LIGHTSPEED_PERSONAL_TOKEN", "").strip()
+LIGHTSPEED_API_VERSION = os.environ.get("LIGHTSPEED_API_VERSION", "2.0").strip() or "2.0"
+LIGHTSPEED_WEBHOOK_SECRET = os.environ.get("LIGHTSPEED_WEBHOOK_SECRET", "").strip()
+# Page size for list calls (X-Series max is 200).
+try:
+    LIGHTSPEED_PAGE_SIZE = min(200, max(1, int(os.environ.get("LIGHTSPEED_PAGE_SIZE", "200"))))
+except ValueError:
+    LIGHTSPEED_PAGE_SIZE = 200
+
+
+def lightspeed_base_url() -> str:
+    """Per-retailer API base, e.g. https://valleymedical.retail.lightspeed.app"""
+    if not LIGHTSPEED_DOMAIN_PREFIX:
+        return ""
+    return f"https://{LIGHTSPEED_DOMAIN_PREFIX}.retail.lightspeed.app"
+
+
+def lightspeed_enabled() -> bool:
+    """True once a subdomain and a personal token are configured."""
+    return bool(LIGHTSPEED_DOMAIN_PREFIX and LIGHTSPEED_PERSONAL_TOKEN)
+
+
 # --- Charlie (the AI assistant) ----------------------------------------------
 # Charlie answers the team's questions, grounded in the Obsidian knowledge base.
 #

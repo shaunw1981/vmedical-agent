@@ -263,7 +263,8 @@ def init_db() -> None:
                 created_by      TEXT,
                 headshot_path   TEXT,            -- profile/ID headshot (full), local path
                 headshot_thumb  TEXT,            -- small round avatar thumbnail
-                garment_profile TEXT             -- JSON: compression-garment insurance/billing header
+                garment_profile TEXT,            -- JSON: compression-garment insurance/billing header
+                lightspeed_customer_id TEXT      -- link to the Lightspeed POS customer
             );
 
             -- The photo positions/poses the team can choose from (managed in
@@ -385,6 +386,53 @@ def init_db() -> None:
                 measurement_id INTEGER,            -- fitting that generated it, if any
                 source         TEXT NOT NULL DEFAULT 'manual',  -- 'manual'|'import'|'fitting'
                 created_by     TEXT
+            );
+
+            -- Lightspeed X-Series (POS) purchase history, pulled in and matched
+            -- to patient records. raw_json keeps the full payload so we never
+            -- lose data if we add fields later; version drives delta sync.
+            CREATE TABLE IF NOT EXISTS lightspeed_sales (
+                id              TEXT PRIMARY KEY,    -- Lightspeed sale id
+                patient_id      INTEGER,             -- matched record, nullable
+                ls_customer_id  TEXT,
+                sale_date       TEXT,                -- 'YYYY-MM-DD...' (sale timestamp)
+                status          TEXT,
+                invoice_number  TEXT,
+                total_price     REAL,
+                total_tax       REAL,
+                note            TEXT,
+                version         INTEGER,             -- Lightspeed object version (delta sync)
+                raw_json        TEXT,
+                created_at      TEXT NOT NULL,
+                updated_at      TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS lightspeed_sale_lines (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                sale_id       TEXT NOT NULL,         -- -> lightspeed_sales.id
+                product_id    TEXT,
+                product_name  TEXT,
+                sku           TEXT,
+                quantity      REAL,
+                price         REAL,
+                discount      REAL,
+                tax           REAL,
+                total         REAL
+            );
+
+            -- Local cache of product names/SKUs so we don't refetch per line.
+            CREATE TABLE IF NOT EXISTS lightspeed_products (
+                id          TEXT PRIMARY KEY,
+                name        TEXT,
+                sku         TEXT,
+                updated_at  TEXT
+            );
+
+            -- One row per synced entity: the cursor/version we've consumed to.
+            CREATE TABLE IF NOT EXISTS lightspeed_sync_state (
+                entity        TEXT PRIMARY KEY,      -- 'customers' | 'sales'
+                cursor        TEXT,
+                last_sync_at  TEXT
             );
 
             -- The provider dropdown for claims (and the compression billing
@@ -509,6 +557,15 @@ def init_db() -> None:
         for col in ("total", "copay", "pc"):
             if meas_cols and col not in meas_cols:
                 conn.execute(f"ALTER TABLE patient_measurements ADD COLUMN {col} TEXT")
+        pat_cols2 = {row["name"] for row in conn.execute("PRAGMA table_info(patients)")}
+        if pat_cols2 and "lightspeed_customer_id" not in pat_cols2:
+            conn.execute("ALTER TABLE patients ADD COLUMN lightspeed_customer_id TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ls_sales_patient "
+                     "ON lightspeed_sales (patient_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ls_sales_customer "
+                     "ON lightspeed_sales (ls_customer_id)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_ls_lines_sale "
+                     "ON lightspeed_sale_lines (sale_id)")
 
         # Seed the default photo positions once (if the table is empty). Order
         # matches the clinic's reference poses: A=front, B/C=side, D=back.
@@ -915,7 +972,7 @@ def count_survey_responses(survey_key: str = "patient_satisfaction") -> int:
 
 # --- Local patient directory -------------------------------------------------
 _PATIENT_FIELDS = {"first_name", "last_name", "email", "phone", "dob", "notes",
-                   "ghl_contact_id", "active"}
+                   "ghl_contact_id", "active", "lightspeed_customer_id"}
 
 
 def create_patient(first_name: str = "", last_name: str = "", email: str = "",
@@ -1752,6 +1809,151 @@ def insurance_summary(claims: list[dict]) -> dict:
     return {"count": len(claims), "total": round(total, 2),
             "unpaid_count": len(unpaid), "unpaid_total": round(unpaid_amt, 2),
             "paid_count": len(claims) - len(unpaid)}
+
+
+# --- Lightspeed X-Series (POS) -----------------------------------------------
+def get_patient_by_lightspeed(ls_customer_id: str) -> Optional[dict]:
+    if not ls_customer_id:
+        return None
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM patients WHERE lightspeed_customer_id = ?",
+                           (ls_customer_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def find_patient_by_email(email: str) -> Optional[dict]:
+    email = (email or "").strip().lower()
+    if not email:
+        return None
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT * FROM patients WHERE lower(email) = ? AND active = 1 "
+            "ORDER BY id LIMIT 1", (email,)).fetchone()
+        return dict(row) if row else None
+
+
+def find_patient_by_phone(phone: str) -> Optional[dict]:
+    """Match on the trailing 10 digits, so formatting differences don't matter."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if len(digits) < 7:
+        return None
+    tail = digits[-10:]
+    with _connect() as conn:
+        rows = conn.execute("SELECT * FROM patients WHERE phone IS NOT NULL AND phone != '' "
+                            "AND active = 1").fetchall()
+    for r in rows:
+        pd = "".join(ch for ch in (r["phone"] or "") if ch.isdigit())
+        if pd and pd[-10:] == tail:
+            return dict(r)
+    return None
+
+
+def set_patient_lightspeed(patient_id: int, ls_customer_id: str) -> None:
+    update_patient(patient_id, lightspeed_customer_id=ls_customer_id)
+    # Backfill the link onto any already-stored sales for that customer.
+    with _connect() as conn:
+        conn.execute("UPDATE lightspeed_sales SET patient_id = ? WHERE ls_customer_id = ?",
+                     (patient_id, ls_customer_id))
+
+
+def upsert_lightspeed_product(pid: str, name: str = "", sku: str = "") -> None:
+    if not pid:
+        return
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO lightspeed_products (id, name, sku, updated_at) VALUES (?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET name=excluded.name, sku=excluded.sku, "
+            "updated_at=excluded.updated_at",
+            (pid, name, sku, datetime.now().isoformat(timespec="seconds")))
+
+
+def get_lightspeed_product(pid: str) -> Optional[dict]:
+    if not pid:
+        return None
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM lightspeed_products WHERE id = ?", (pid,)).fetchone()
+        return dict(row) if row else None
+
+
+def upsert_lightspeed_sale(sale: dict, lines: list[dict], patient_id: Optional[int] = None) -> None:
+    """Idempotently store a sale + its line items. `sale` keys: id, ls_customer_id,
+    sale_date, status, invoice_number, total_price, total_tax, note, version,
+    raw_json. `lines` is a list of dicts for lightspeed_sale_lines."""
+    now = datetime.now().isoformat(timespec="seconds")
+    sid = sale.get("id")
+    if not sid:
+        return
+    with _connect() as conn:
+        exists = conn.execute("SELECT 1 FROM lightspeed_sales WHERE id = ?", (sid,)).fetchone()
+        conn.execute(
+            "INSERT INTO lightspeed_sales (id, patient_id, ls_customer_id, sale_date, status, "
+            "invoice_number, total_price, total_tax, note, version, raw_json, created_at, updated_at) "
+            "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?) "
+            "ON CONFLICT(id) DO UPDATE SET patient_id=excluded.patient_id, "
+            "ls_customer_id=excluded.ls_customer_id, sale_date=excluded.sale_date, "
+            "status=excluded.status, invoice_number=excluded.invoice_number, "
+            "total_price=excluded.total_price, total_tax=excluded.total_tax, note=excluded.note, "
+            "version=excluded.version, raw_json=excluded.raw_json, updated_at=excluded.updated_at",
+            (sid, patient_id, sale.get("ls_customer_id"), sale.get("sale_date"),
+             sale.get("status"), sale.get("invoice_number"), sale.get("total_price"),
+             sale.get("total_tax"), sale.get("note"), sale.get("version"),
+             sale.get("raw_json"), now, now))
+        # Replace line items wholesale (a sale can be edited in Lightspeed).
+        conn.execute("DELETE FROM lightspeed_sale_lines WHERE sale_id = ?", (sid,))
+        for ln in lines:
+            conn.execute(
+                "INSERT INTO lightspeed_sale_lines (sale_id, product_id, product_name, sku, "
+                "quantity, price, discount, tax, total) VALUES (?,?,?,?,?,?,?,?,?)",
+                (sid, ln.get("product_id"), ln.get("product_name"), ln.get("sku"),
+                 ln.get("quantity"), ln.get("price"), ln.get("discount"), ln.get("tax"),
+                 ln.get("total")))
+    _ = exists  # (reserved: could distinguish insert vs update for stats)
+
+
+def list_patient_purchases(patient_id: int, limit: int = 50) -> list[dict]:
+    """A patient's purchases with their line items attached, newest first."""
+    with _connect() as conn:
+        sales = [dict(r) for r in conn.execute(
+            "SELECT * FROM lightspeed_sales WHERE patient_id = ? "
+            "ORDER BY (sale_date IS NULL), sale_date DESC, id DESC LIMIT ?",
+            (patient_id, limit))]
+        for s in sales:
+            s["lines"] = [dict(r) for r in conn.execute(
+                "SELECT * FROM lightspeed_sale_lines WHERE sale_id = ? ORDER BY id", (s["id"],))]
+    return sales
+
+
+def list_unmatched_sales(limit: int = 200) -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM lightspeed_sales WHERE patient_id IS NULL "
+            "ORDER BY (sale_date IS NULL), sale_date DESC, id DESC LIMIT ?", (limit,))]
+
+
+def count_lightspeed_sales() -> int:
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM lightspeed_sales").fetchone()[0]
+
+
+def get_sync_cursor(entity: str) -> str:
+    with _connect() as conn:
+        row = conn.execute("SELECT cursor FROM lightspeed_sync_state WHERE entity = ?",
+                           (entity,)).fetchone()
+        return (row["cursor"] if row else "") or ""
+
+
+def set_sync_cursor(entity: str, cursor: str) -> None:
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        conn.execute(
+            "INSERT INTO lightspeed_sync_state (entity, cursor, last_sync_at) VALUES (?,?,?) "
+            "ON CONFLICT(entity) DO UPDATE SET cursor=excluded.cursor, last_sync_at=excluded.last_sync_at",
+            (entity, str(cursor or ""), now))
+
+
+def lightspeed_sync_status() -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute("SELECT * FROM lightspeed_sync_state")]
 
 
 # --- Charlie learnings (review-then-learn queue) -----------------------------
