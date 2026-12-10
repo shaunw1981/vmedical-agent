@@ -353,7 +353,10 @@ def init_db() -> None:
                 hip           TEXT, shoe_size    TEXT,
                 model_fitted  TEXT,
                 invoice_no    TEXT,
-                billed        TEXT,
+                billed        TEXT,             -- legacy single "Billed" amount
+                total         TEXT,             -- total charged
+                copay         TEXT,             -- patient co-pay portion
+                pc            TEXT,             -- PC (patient-collected) portion
                 paid_in_full  INTEGER NOT NULL DEFAULT 0,
                 mail_when_in  INTEGER NOT NULL DEFAULT 0,
                 mailed_out    INTEGER NOT NULL DEFAULT 0,
@@ -502,6 +505,10 @@ def init_db() -> None:
             conn.execute("ALTER TABLE patient_photos ADD COLUMN content_hash TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_patient_hash "
                      "ON patient_photos (patient_id, content_hash)")
+        meas_cols = {row["name"] for row in conn.execute("PRAGMA table_info(patient_measurements)")}
+        for col in ("total", "copay", "pc"):
+            if meas_cols and col not in meas_cols:
+                conn.execute(f"ALTER TABLE patient_measurements ADD COLUMN {col} TEXT")
 
         # Seed the default photo positions once (if the table is empty). Order
         # matches the clinic's reference poses: A=front, B/C=side, D=back.
@@ -1502,8 +1509,8 @@ def cancel_questionnaire(qid: int) -> None:
 _MEASUREMENT_FIELDS = [
     "measure_date", "ankle_right", "ankle_left", "calf_right", "calf_left",
     "calf_length", "thigh_right", "thigh_left", "thigh_length", "hip", "shoe_size",
-    "model_fitted", "invoice_no", "billed", "paid_in_full", "mail_when_in",
-    "mailed_out", "year_max_out", "notes",
+    "model_fitted", "invoice_no", "billed", "total", "copay", "pc",
+    "paid_in_full", "mail_when_in", "mailed_out", "year_max_out", "notes",
 ]
 _MEASUREMENT_BOOLS = {"paid_in_full", "mail_when_in", "mailed_out", "year_max_out"}
 

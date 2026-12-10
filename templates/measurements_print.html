@@ -61,7 +61,7 @@
         <th colspan="2">Ankle</th><th colspan="2">Calf</th><th rowspan="2">Calf<br>Length</th>
         <th colspan="2">Thigh</th><th rowspan="2">Thigh<br>Length</th>
         <th rowspan="2">Hip</th><th rowspan="2">Shoe<br>Size</th><th rowspan="2">Model # Fitted</th>
-        <th rowspan="2">Invoice<br>No.</th><th rowspan="2">Billed</th>
+        <th rowspan="2">Invoice<br>No.</th><th rowspan="2">Total</th><th rowspan="2">Co-Pay</th><th rowspan="2">PC</th>
         <th rowspan="2">Paid in<br>Full</th><th rowspan="2">Mail<br>When In</th>
         <th rowspan="2">Mailed<br>Out</th><th rowspan="2">Year Max<br>Out</th><th rowspan="2">Notes</th>
       </tr>
@@ -78,7 +78,8 @@
         <td>{{ x.calf_right or '' }}</td><td>{{ x.calf_left or '' }}</td><td>{{ x.calf_length or '' }}</td>
         <td>{{ x.thigh_right or '' }}</td><td>{{ x.thigh_left or '' }}</td><td>{{ x.thigh_length or '' }}</td>
         <td>{{ x.hip or '' }}</td><td>{{ x.shoe_size or '' }}</td><td>{{ x.model_fitted or '' }}</td>
-        <td>{{ x.invoice_no or '' }}</td><td>{{ x.billed or '' }}</td>
+        <td>{{ x.invoice_no or '' }}</td>
+        <td>{{ x.total or x.billed or '' }}</td><td>{{ x.copay or '' }}</td><td>{{ x.pc or '' }}</td>
         <td>{{ '✓' if x.paid_in_full }}</td><td>{{ '✓' if x.mail_when_in }}</td>
         <td>{{ '✓' if x.mailed_out }}</td><td>{{ '✓' if x.year_max_out }}</td>
         <td class="n">{{ x.notes or '' }}</td>

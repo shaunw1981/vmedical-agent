@@ -50,7 +50,16 @@
       <div class="mf-grid">
         {{ mf_txt('Model # Fitted', 'model_fitted', m) }}
         {{ mf_txt('Invoice No.', 'invoice_no', m) }}
-        {{ mf_txt('Billed', 'billed', m) }}
+      </div>
+      <div class="mf-grid" style="margin-top:.7rem">
+        <label class="mf-field"><span>Total ($)</span>
+          <input type="text" inputmode="decimal" name="total" id="f_total" value="{{ (m.total or m.billed) or '' if m else '' }}"></label>
+        <label class="mf-field"><span>Co-Pay ($)</span>
+          <input type="text" inputmode="decimal" name="copay" id="f_copay" value="{{ m.copay or '' if m else '' }}"></label>
+        <label class="mf-field"><span>PC ($)</span>
+          <input type="text" inputmode="decimal" name="pc" id="f_pc" value="{{ m.pc or '' if m else '' }}"></label>
+        <label class="mf-field"><span>Insurance claim (remainder)</span>
+          <input type="text" id="f_remainder" class="mf-readonly" readonly placeholder="Total − Co-Pay − PC"></label>
       </div>
       <div class="mf-toggles">
         {{ mf_bool('Paid in full', 'paid_in_full', m) }}
@@ -72,7 +81,7 @@
             {% for p in providers %}<option value="{{ p.code }}">{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>{% endfor %}
           </select></label>
         <label class="mf-field"><span>Amount ($)</span>
-          <input type="text" inputmode="decimal" name="claim_amount" placeholder="defaults to Billed above"></label>
+          <input type="text" inputmode="decimal" name="claim_amount" id="claim_amount" placeholder="remainder (Total − Co-Pay − PC)"></label>
         <label class="mf-field"><span>Claim date</span>
           <input type="date" name="claim_date" value="{{ today }}"></label>
         <label class="mf-field"><span>Claim reference #</span>
@@ -111,6 +120,7 @@
       border-radius:10px; font-size:1.05rem; background:var(--surface,#fff); color:inherit; }
     .mf-check{ display:flex; align-items:center; gap:.55rem; font-weight:600; font-size:.95rem; cursor:pointer; }
     .mf-check input{ width:20px; height:20px; flex:0 0 auto; accent-color:#7D8B6E; }
+    .mf-readonly{ background:#eef1ec !important; font-weight:700; color:#5E6B51; }
     .mf-toggles{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.9rem; }
     .mf-toggle{ display:flex; align-items:center; gap:.6rem; padding:.7rem .8rem; border:1px solid var(--line);
       border-radius:10px; cursor:pointer; font-weight:600; font-size:.95rem; }
@@ -127,10 +137,33 @@
   </style>
   <script>
     (function(){
-      var cb = document.getElementById('claim_make'), box = document.getElementById('claim_fields');
-      if(!cb || !box) return;
-      function sync(){ box.style.opacity = cb.checked ? '1' : '.5'; }
-      cb.addEventListener('change', sync); sync();
+      function num(x){ var v = parseFloat(String(x||'').replace(/[^0-9.\-]/g,'')); return isNaN(v) ? 0 : v; }
+      var total = document.getElementById('f_total'),
+          copay = document.getElementById('f_copay'),
+          pc    = document.getElementById('f_pc'),
+          rem   = document.getElementById('f_remainder'),
+          cb    = document.getElementById('claim_make'),
+          box   = document.getElementById('claim_fields'),
+          amt   = document.getElementById('claim_amount');
+
+      function remainder(){ return Math.max(0, num(total && total.value) - num(copay && copay.value) - num(pc && pc.value)); }
+      function syncBox(){ if(box) box.style.opacity = (cb && cb.checked) ? '1' : '.5'; }
+
+      function recalc(){
+        var r = remainder();
+        if(rem) rem.value = r ? ('$' + r.toFixed(2)) : '';
+        // The remainder flows into the insurance-claim amount (until hand-edited).
+        if(amt && !amt.dataset.touched) amt.value = r ? r.toFixed(2) : '';
+        // A remainder means there's something to claim — turn the claim on by
+        // default, unless the user has chosen for themselves.
+        if(cb && !cb.dataset.user) cb.checked = r > 0;
+        syncBox();
+      }
+
+      [total, copay, pc].forEach(function(el){ if(el) el.addEventListener('input', recalc); });
+      if(amt) amt.addEventListener('input', function(){ amt.dataset.touched = '1'; });
+      if(cb) cb.addEventListener('change', function(){ cb.dataset.user = '1'; syncBox(); });
+      recalc();
     })();
   </script>
 {% endblock %}

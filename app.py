@@ -54,7 +54,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.54.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.55.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3084,7 +3084,16 @@ def _maybe_log_fitting_claim(request, patient_id, measurement_id, form, user) ->
         return ""
     patient = db.get_patient(patient_id) or {}
     name = f"{patient.get('first_name','')} {patient.get('last_name','')}".strip()
-    amount = form.get("claim_amount") or form.get("billed") or ""
+
+    def _money(x):
+        try:
+            return float(str(x or "").replace("$", "").replace(",", "").strip())
+        except (TypeError, ValueError):
+            return 0.0
+    # The insurance amount is the remainder: Total − Co-Pay − PC. An explicit
+    # claim amount (if the user typed one) wins.
+    remainder = max(0.0, _money(form.get("total")) - _money(form.get("copay")) - _money(form.get("pc")))
+    amount = form.get("claim_amount") or (f"{remainder:.2f}" if remainder else "") or form.get("billed") or ""
     db.add_insurance_claim(
         created_by=user["email"], patient_id=patient_id, patient_name=name,
         provider=form.get("claim_provider"), amount=amount,
