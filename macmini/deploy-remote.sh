@@ -48,6 +48,15 @@ fi
 cd "$APP_DIR"
 log "App folder: $APP_DIR"
 
+# --- Disk guard: a near-full disk is a common cause of failed restarts -------
+AVAIL_KB="$(df -k "$APP_DIR" 2>/dev/null | awk 'NR==2{print $4}')"
+if [ -n "${AVAIL_KB:-}" ]; then
+    AVAIL_MB=$(( AVAIL_KB / 1024 ))
+    log "Free disk: ${AVAIL_MB} MB"
+    [ "$AVAIL_KB" -lt 500000 ] && die "Only ${AVAIL_MB} MB free — too low to deploy safely. Free up space first (the running app is left untouched)."
+    [ "$AVAIL_KB" -lt 2000000 ] && log "WARN: disk is getting low (${AVAIL_MB} MB free)."
+fi
+
 # --- Download + unpack the latest code --------------------------------------
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
@@ -60,6 +69,24 @@ unzip -q "$TMP/latest.zip" -d "$TMP"
 SRC="$TMP/vmedical-agent-main"
 [ -d "$SRC" ] || die "Downloaded archive looked wrong. Nothing changed."
 
+# --- Validate the NEW code BEFORE touching the running app ------------------
+# A broken publish must never take the live app down. We install deps into the
+# shared venv, then compile + import the new code from the temp copy. If any of
+# that fails we stop here — the running app keeps serving the old version.
+if [ -x "$APP_DIR/.venv/bin/python" ]; then
+    log "Updating Python components..."
+    "$APP_DIR/.venv/bin/pip" install -q -r "$SRC/requirements.txt" || log "WARN: pip install reported a problem (continuing)."
+
+    log "Checking the new code starts cleanly (before applying)..."
+    if ! ( cd "$SRC" && "$APP_DIR/.venv/bin/python" -m compileall -q . ); then
+        die "New code failed to compile — NOT applied. The app is still running the previous version."
+    fi
+    if ! ( cd "$SRC" && "$APP_DIR/.venv/bin/python" -c "import app" >/dev/null 2>&1 ); then
+        die "New code failed to import (a bad dependency or error) — NOT applied. The app is still running the previous version."
+    fi
+    log "New code validated."
+fi
+
 # --- Apply, protecting settings + data --------------------------------------
 log "Applying update (.env, data/, .venv/, .git/ are left untouched)..."
 rsync -a --delete \
@@ -68,11 +95,6 @@ rsync -a --delete \
     --exclude='.venv/' \
     --exclude='.git/' \
     "$SRC"/ "$APP_DIR"/
-
-if [ -x "$APP_DIR/.venv/bin/pip" ]; then
-    log "Updating Python components..."
-    "$APP_DIR/.venv/bin/pip" install -q -r "$APP_DIR/requirements.txt" || log "WARN: pip install reported a problem (continuing)."
-fi
 
 xattr -dr com.apple.quarantine "$APP_DIR" 2>/dev/null || true
 chmod +x "$APP_DIR"/macmini/*.command "$APP_DIR"/macmini/*.sh 2>/dev/null || true
