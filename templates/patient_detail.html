@@ -355,6 +355,7 @@
         <span>{{ c.claim_date or '—' }}</span>
         <span>{{ '$%.2f'|format(c.amount) if c.amount is not none else '—' }}</span>
         <span class="pc-st {{ 'paid' if c.status=='Paid' }}">{{ c.status }}</span>
+        {% if c.primary_member %}<span class="muted">via {{ c.primary_member }}</span>{% endif %}
         {% if c.claim_ref %}<span class="muted">#{{ c.claim_ref }}</span>{% endif %}
       </div>
       {% endfor %}

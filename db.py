@@ -376,6 +376,7 @@ def init_db() -> None:
                 updated_at     TEXT NOT NULL,
                 patient_id     INTEGER,            -- matched record, if any
                 patient_name   TEXT,               -- as entered (kept even if unmatched)
+                primary_member TEXT,               -- plan holder, if not the patient
                 provider       TEXT,               -- provider code (see insurance_providers)
                 amount         REAL,
                 claim_date     TEXT,               -- 'YYYY-MM-DD'
@@ -574,6 +575,9 @@ def init_db() -> None:
         for col in ("from_stock", "to_order"):
             if meas_cols and col not in meas_cols:
                 conn.execute(f"ALTER TABLE patient_measurements ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
+        claim_cols = {row["name"] for row in conn.execute("PRAGMA table_info(insurance_claims)")}
+        if claim_cols and "primary_member" not in claim_cols:
+            conn.execute("ALTER TABLE insurance_claims ADD COLUMN primary_member TEXT")
         pat_cols2 = {row["name"] for row in conn.execute("PRAGMA table_info(patients)")}
         if pat_cols2 and "lightspeed_customer_id" not in pat_cols2:
             conn.execute("ALTER TABLE patients ADD COLUMN lightspeed_customer_id TEXT")
@@ -606,7 +610,9 @@ def init_db() -> None:
             seed = [("BC", "Blue Cross"), ("CL", "Canada Life"), ("GH", "GreenShield"),
                     ("GS", "GroupSource"), ("CL-DR", "Canada Life — Dr"),
                     ("Chambers", "Chambers Plan"), ("BC-VAC", "Blue Cross — VAC"),
-                    ("Sun Life", "Sun Life"), ("Desjardins", "Desjardins"),
+                    ("BC-NHSA", "Blue Cross NHSA"), ("BC-Teachers", "Blue Cross Teachers Plan"),
+                    ("Sun Life", "Sun Life"), ("Sun Life PS", "Sun Life Public Service"),
+                    ("Manulife", "Manulife"), ("Desjardins", "Desjardins"),
                     ("PC", "Patient copay / private")]
             conn.executemany(
                 "INSERT INTO insurance_providers (code, label, sort_order, active) "
@@ -614,7 +620,11 @@ def init_db() -> None:
         # Ensure newer standard providers exist on already-seeded databases. Only
         # inserts when the code is entirely absent, so an admin who removes one
         # (soft-delete keeps the row) won't see it reappear.
-        for code, label in [("Sun Life", "Sun Life"), ("Desjardins", "Desjardins")]:
+        for code, label in [("Sun Life", "Sun Life"), ("Desjardins", "Desjardins"),
+                            ("BC-NHSA", "Blue Cross NHSA"),
+                            ("BC-Teachers", "Blue Cross Teachers Plan"),
+                            ("Sun Life PS", "Sun Life Public Service"),
+                            ("Manulife", "Manulife")]:
             if not conn.execute("SELECT 1 FROM insurance_providers WHERE code = ?",
                                 (code,)).fetchone():
                 nxt = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 "
@@ -1724,8 +1734,8 @@ def delete_insurance_provider(provider_id: int) -> None:
 
 
 # --- Insurance claims register -----------------------------------------------
-_CLAIM_FIELDS = ("patient_id", "patient_name", "provider", "amount", "claim_date",
-                 "submitted", "status", "direct_deposit_date", "cheque_date",
+_CLAIM_FIELDS = ("patient_id", "patient_name", "primary_member", "provider", "amount",
+                 "claim_date", "submitted", "status", "direct_deposit_date", "cheque_date",
                  "claim_ref", "notes", "measurement_id", "source")
 
 

@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.59.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.60.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3121,6 +3121,7 @@ def _maybe_log_fitting_claim(request, patient_id, measurement_id, form, user) ->
         provider = (form.get("claim_provider_other") or "").strip()
     db.add_insurance_claim(
         created_by=user["email"], patient_id=patient_id, patient_name=name,
+        primary_member=form.get("claim_primary_member"),
         provider=provider, amount=amount,
         claim_date=form.get("claim_date") or form.get("measure_date"),
         status="Unpaid", submitted=form.get("claim_submitted"),
@@ -3226,12 +3227,12 @@ def insurance_export(request: Request, status: str = "", provider: str = "",
         overdue_before=(cutoff if flag == "overdue" else ""))
     buf = io.StringIO()
     w = csv.writer(buf)
-    w.writerow(["Date", "Provider", "Patient", "Amount", "Submitted", "Status",
-                "Direct Deposit Date", "Cheque Date", "Reference #", "Notes"])
+    w.writerow(["Date", "Provider", "Patient", "Primary member", "Amount", "Submitted",
+                "Status", "Direct Deposit Date", "Cheque Date", "Reference #", "Notes"])
     for c in claims:
         w.writerow([
             (c.get("claim_date") or "")[:10], c.get("provider") or "",
-            c.get("patient_name") or "",
+            c.get("patient_name") or "", c.get("primary_member") or "",
             ("%.2f" % c["amount"]) if c.get("amount") is not None else "",
             "Yes" if c.get("submitted") else "", c.get("status") or "",
             (c.get("direct_deposit_date") or "")[:10], (c.get("cheque_date") or "")[:10],
@@ -3260,6 +3261,7 @@ async def insurance_create(request: Request):
     db.add_insurance_claim(
         created_by=user["email"], patient_name=name,
         patient_id=int(pid) if (pid or "").isdigit() else None,
+        primary_member=form.get("primary_member"),
         provider=provider, amount=form.get("amount"),
         claim_date=form.get("claim_date"), status=form.get("status") or "Unpaid",
         submitted=form.get("submitted"), claim_ref=form.get("claim_ref"),
@@ -3278,7 +3280,7 @@ async def insurance_update(request: Request, cid: int):
     form = await request.form()
     fields = {k: form.get(k) for k in ("provider", "amount", "claim_date", "status",
                                        "direct_deposit_date", "cheque_date", "claim_ref",
-                                       "notes", "patient_name")}
+                                       "notes", "patient_name", "primary_member")}
     fields["submitted"] = form.get("submitted")
     db.update_insurance_claim(cid, **fields)
     request.session["insurance_flash"] = {"ok": True, "msg": "Claim updated."}

@@ -92,6 +92,8 @@
           <input type="date" name="claim_date" value="{{ today }}"></label>
         <label class="mf-field"><span>Claim reference #</span>
           <input type="text" name="claim_ref"></label>
+        <label class="mf-field" style="grid-column:1/-1"><span>Primary member <span style="font-weight:400;color:var(--muted)">(if not the patient)</span></span>
+          <input type="text" name="claim_primary_member" placeholder="Plan holder's name"></label>
         <label class="mf-check" style="grid-column:1/-1">
           <input type="checkbox" name="claim_submitted" value="1"> Already submitted to the provider</label>
       </div>

@@ -49,6 +49,8 @@
     <summary>+ Add a claim</summary>
     <form method="post" action="/insurance" class="ins-form">
       <label><span>Patient</span><input type="text" name="patient_name" placeholder="Patient name" required></label>
+      <label><span>Primary member <span style="font-weight:400;opacity:.7">(if not the patient)</span></span>
+        <input type="text" name="primary_member" placeholder="Plan holder's name"></label>
       <label><span>Provider</span>
         <select name="provider" onchange="otherToggle(this,'provider_other')">
           <option value="">—</option>
@@ -96,7 +98,7 @@
   <div class="ins-wrap">
     <table class="ins-table">
       <thead><tr>
-        <th>Date</th><th>Provider</th><th>Patient</th><th>Amount</th><th>Sub.</th>
+        <th>Date</th><th>Provider</th><th>Patient</th><th>Primary member</th><th>Amount</th><th>Sub.</th>
         <th>Status</th><th>Deposit</th><th>Cheque</th><th>Ref #</th><th>Notes</th><th></th>
       </tr></thead>
       <tbody>
@@ -112,6 +114,7 @@
           {% if c.patient_id %}<a href="/patients/{{ c.patient_id }}">{{ c.patient_name or '—' }}</a>
           {% else %}{{ c.patient_name or '—' }}{% endif %}
         </td>
+        <td><input form="cf-{{ c.id }}" type="text" name="primary_member" value="{{ c.primary_member or '' }}" class="pm" placeholder="—"></td>
         <td class="nowrap">{{ '$%.2f'|format(c.amount) if c.amount is not none else '—' }}</td>
         <td class="ctr"><input type="checkbox" form="cf-{{ c.id }}" name="submitted" value="1" {{ 'checked' if c.submitted }}></td>
         <td>
@@ -186,7 +189,7 @@
     .ins-table .nowrap{ white-space:nowrap; } .ins-table .ctr{ text-align:center; }
     .ins-table .prov{ display:inline-block; background:#eef1ec; border-radius:6px; padding:.1rem .4rem; font-weight:700; font-size:.78rem; }
     .ins-table input, .ins-table select{ border:1px solid var(--line); border-radius:7px; padding:.3rem .35rem; font-size:.84rem; background:var(--surface,#fff); color:inherit; }
-    .ins-table .dt{ width:130px; } .ins-table .ref{ width:100px; } .ins-table .note{ width:180px; }
+    .ins-table .dt{ width:130px; } .ins-table .ref{ width:100px; } .ins-table .note{ width:180px; } .ins-table .pm{ width:130px; }
     .ins-table select.st.is-paid{ color:#166534; font-weight:700; }
     .btn.sm{ padding:.3rem .6rem; font-size:.8rem; }
     .linkbtn{ background:none; border:none; cursor:pointer; font-size:1rem; }
