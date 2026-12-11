@@ -8,6 +8,15 @@
   <p class="muted" style="margin:.1rem 0 1.1rem">Connect Valley Medical's Lightspeed X-Series
     point-of-sale so client purchase history flows into the patient records.</p>
 
+  {% if not connected %}
+  <div class="banner" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">
+    ⏸️ <b>Paused.</b> Connecting apps/API requires a Lightspeed plan upgrade on the current
+    (Core) plan — clicking Connect currently lands on Lightspeed's "Upgrade your plan" page.
+    The integration is fully built and dormant; once the Lightspeed plan is upgraded to one
+    that allows app connections, Connect will complete and sync can run. Nothing else is needed on our side.
+  </div>
+  {% endif %}
+
   {% if flash %}
   <div class="banner" style="{{ 'background:#dcfce7;border-color:#86efac;color:#166534' if flash.ok else 'background:#fee2e2;border-color:#fca5a5;color:#991b1b' }}">
     {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>

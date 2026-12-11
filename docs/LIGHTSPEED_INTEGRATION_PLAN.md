@@ -1,5 +1,20 @@
 # Lightspeed X‑Series (POS) Integration — Build Plan
 
+> **STATUS: PAUSED (2026‑12‑11) — blocked on the Lightspeed plan.**
+> Valley Medical is on the **Core** plan. Attempting to connect the OAuth app
+> redirects to Lightspeed's "Upgrade your plan" page
+> (`…/setup/connect/upgrade`), so **app/API connections require a plan upgrade**
+> on this account. Personal tokens separately require the Plus plan.
+>
+> All of Phase 1 (OAuth connect flow, token handling, schema, sync client, admin
+> page) is **built, tested and dormant** — it does nothing until an account
+> connects, and there is no nav link to it. **To resume:** upgrade the Lightspeed
+> plan to one that allows app connections, then open `/admin/lightspeed`, click
+> **Connect**, run `sync_lightspeed.py --ping`, and continue to Phase 2.
+> No further dev work is needed to get past the current blocker.
+
+
+
 **Goal:** pull **client purchase history** from Valley Medical's Lightspeed X‑Series
 point‑of‑sale into the dashboard, matched to patient records, so staff can see what a
 patient has bought (compression garments, products, services) right on their record —
