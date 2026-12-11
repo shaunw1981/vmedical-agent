@@ -7,12 +7,14 @@ copy that lives on the Mac.
 
 Total time: about an hour the first time. Only cost: a domain name (~$10/year).
 
-Four double-click helpers live in the `macmini` folder so you rarely need
+Five double-click helpers live in the `macmini` folder so you rarely need
 Terminal:
 - **`install.command`** — sets everything up (Stage 1).
 - **`open-settings.command`** — opens the settings file in TextEdit (Stage 5).
 - **`restart.command`** — applies settings after you change them.
 - **`update.command`** — pulls the newest version and restarts (see below).
+- **`harden-autostart.command`** — makes the Mac recover by itself after a power
+  outage or reboot (see "Surviving power outages" below).
 
 > First time you double-click any `.command` file, macOS may block it. Fix:
 > right-click the file → **Open** → **Open**. You only do this once per file.
@@ -177,7 +179,36 @@ ratings would need Facebook/Google connected directly (a later phase).
 - The **Obsidian vault** is a folder — back it up (Time Machine / a copy).
 - Dashboard data: `~/vmedical-agent/data/app.db`.
 
-## Keep the Mac always on
-**System Settings → Users & Groups → Automatically log in** as the front-desk
-account, so the dashboard comes back on its own after a power cut. (The app keeps
-the Mac awake while running.)
+## Surviving power outages & reboots (so it recovers by itself)
+
+The dashboard runs as a **user LaunchAgent**, which starts **at login** — so after
+a reboot the Mac must log in before the dashboard (and anything else) starts.
+Without this, a power cut leaves the site showing a Cloudflare **"1033"** tunnel
+error until someone signs in. Set these three things once:
+
+1. **Run the hardening helper.** Double-click **`harden-autostart.command`** in
+   the `macmini` folder. It asks for the Mac password once, then:
+   - sets the Mac to **power back on after a power failure** and **auto-restart
+     if it freezes**;
+   - sets it to **never sleep** (it's a server);
+   - (re)loads the dashboard service and confirms it starts at login and
+     relaunches if it crashes;
+   - reports whether the tunnel (`cloudflared`), Tailscale and Ollama are running.
+
+2. **Turn on Automatic Login** — the piece a script can't do, and the one that
+   makes everything start after an unattended reboot:
+   **System Settings → Users & Groups → "Automatically log in as…"** → the
+   front-desk account → enter its password.
+
+3. **FileVault must be OFF for auto-login to work**
+   (**System Settings → Privacy & Security → FileVault**):
+   - **OFF** → the Mac fully recovers on its own after an outage. Best when the
+     Mac lives in a **locked/secure area**.
+   - **ON** → the disk is encrypted at rest, but after a power loss **someone must
+     type the password at startup** before anything runs. Decide with the clinic
+     based on physical security and privacy needs.
+
+**Test it:** after enabling auto-login, restart the Mac, wait ~2 minutes without
+touching it, then open the dashboard URL from your phone. If it loads, you're
+protected. (`cloudflared` installed as a system daemon already starts at boot
+without a login; the hardening helper tells you if yours does.)
