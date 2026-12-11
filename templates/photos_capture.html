@@ -35,6 +35,7 @@
           data-guide="{% if p.guide_image and p.guide_image.startswith('/static') %}{{ p.guide_image }}{% elif p.guide_image and p.guide_image.startswith('stored:') %}/photos/guide/{{ p.id }}{% endif %}">
           {{ p.name }}</option>
         {% endfor %}
+        <option value="headshot" data-aw="4" data-ah="5" data-guide="">📷 Headshot (profile photo)</option>
       </select>
       {% if not positions %}<p class="muted">No positions set up yet — <a href="/photos/positions">add some</a>.</p>{% endif %}
     </div>
@@ -185,20 +186,22 @@
       var p = selectedPosition(); if(!p) return;
       $("camWrap").style.aspectRatio = p.aw + "/" + p.ah;
     }
+    function hideOverlay(el){ el.style.display = "none"; el.removeAttribute("src"); }
     function loadGuide(){
-      var p = selectedPosition();
-      if(p && p.guide && $("showGuide").checked){ guide.src = p.guide; guide.hidden = false; }
-      else { guide.removeAttribute("src"); }
+      var p = selectedPosition(), on = !!(p && p.guide && $("showGuide").checked);
+      if(on){ guide.src = p.guide; guide.style.display = ""; }
+      else { hideOverlay(guide); }   // reliably remove the outline, not just its src
     }
     function refreshGhost(){
       var p = selectedPosition();
-      if(!state.patientId || !p){ ghost.removeAttribute("src"); return; }
+      // No ghost for a headshot, an unpicked patient, or when the box is off.
+      if(!state.patientId || !p || p.id === "headshot" || !$("showGhost").checked){ hideOverlay(ghost); return; }
       fetch("/api/photos/latest?patient_id=" + state.patientId + "&position_id=" + p.id)
         .then(function(r){ return r.json(); })
         .then(function(d){
-          if(d.photo && $("showGhost").checked){ ghost.src = d.photo.std_url; }
-          else { ghost.removeAttribute("src"); }
-        }).catch(function(){ ghost.removeAttribute("src"); });
+          if(d.photo && $("showGhost").checked){ ghost.src = d.photo.std_url; ghost.style.display = ""; }
+          else { hideOverlay(ghost); }
+        }).catch(function(){ hideOverlay(ghost); });
     }
 
     // ---- Overlay controls ----
@@ -257,11 +260,12 @@
       if(!p){ statusMsg.innerHTML = "<span class='err'>Pick a position first.</span>"; return; }
       saveBtn && (saveBtn.disabled = true);
       statusMsg.textContent = "Saving…";
+      var headshot = (p.id === "headshot");
       var fd = new FormData();
       fd.append("patient_id", state.patientId);
-      fd.append("position_id", p.id);
+      if(!headshot){ fd.append("position_id", p.id); }
       fd.append("image", blob, "capture.jpg");
-      fetch("/photos/upload", { method:"POST", body: fd })
+      fetch(headshot ? "/photos/headshot" : "/photos/upload", { method:"POST", body: fd })
         .then(function(r){ return r.json(); })
         .then(function(d){
           saveBtn && (saveBtn.disabled = false);

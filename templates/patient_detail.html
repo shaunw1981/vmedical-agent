@@ -322,7 +322,8 @@
       <form method="post" action="/patients/{{ patient.id }}/garment-profile" class="mt-pgrid">
         {% set gp = garment_profile %}
         <label class="mt-pfield"><span>Insurance Co / Provider</span>
-          <select name="insurance_co">
+          <select name="insurance_co" id="gp_insurance_co"
+                  onchange="document.getElementById('gp_insurance_co_other').style.display = this.value==='__other__' ? '' : 'none'">
             <option value="">— select —</option>
             {% for p in insurance_providers %}
             <option value="{{ p.code }}" {{ 'selected' if gp.get('insurance_co') == p.code }}>{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>
@@ -330,7 +331,10 @@
             {% if gp.get('insurance_co') and gp.get('insurance_co') not in insurance_providers|map(attribute='code')|list %}
             <option value="{{ gp.get('insurance_co') }}" selected>{{ gp.get('insurance_co') }}</option>
             {% endif %}
-          </select></label>
+            <option value="__other__">Other — type it in</option>
+          </select>
+          <input type="text" name="insurance_co_other" id="gp_insurance_co_other"
+                 placeholder="Provider name" style="display:none;margin-top:.3rem"></label>
         {% for key, lbl in [('policy_no','Policy #'),('group_no','Group #'),
             ('pairs_covered','# Pairs covered'),('deductible','Deductible %'),('consecutive_year','Consecutive Year'),
             ('calendar_year','Calendar Year'),('direct_billing','Direct Billing'),('dnd','DND'),('rcmp','RCMP'),
@@ -368,6 +372,7 @@
             <th title="Thigh Right">Thigh R</th><th title="Thigh Left">Thigh L</th><th>Thigh Len</th>
             <th>Hip</th><th>Shoe</th><th>Model #</th><th>Invoice</th>
             <th>Total</th><th title="Co-Pay">Co-Pay</th><th title="PC — Professional Courtesy">PC</th>
+            <th title="From stock">Stock</th><th title="To be ordered">Order</th>
             <th title="Paid in full">Paid</th><th title="Mail when in">Mail-in</th>
             <th title="Mailed out">Mailed</th><th title="Year max out">Yr max</th>
             <th>Notes</th><th></th>
@@ -383,6 +388,7 @@
             <td>{{ x.hip or '' }}</td><td>{{ x.shoe_size or '' }}</td><td>{{ x.model_fitted or '' }}</td>
             <td>{{ x.invoice_no or '' }}</td>
             <td>{{ x.total or x.billed or '' }}</td><td>{{ x.copay or '' }}</td><td>{{ x.pc or '' }}</td>
+            <td class="mt-yes">{{ '✓' if x.from_stock }}</td><td class="mt-yes">{{ '✓' if x.to_order }}</td>
             <td class="mt-yes">{{ '✓' if x.paid_in_full }}</td><td class="mt-yes">{{ '✓' if x.mail_when_in }}</td>
             <td class="mt-yes">{{ '✓' if x.mailed_out }}</td><td class="mt-yes">{{ '✓' if x.year_max_out }}</td>
             <td class="mt-notes">{{ x.notes or '' }}</td>

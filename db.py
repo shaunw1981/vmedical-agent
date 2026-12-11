@@ -359,6 +359,8 @@ def init_db() -> None:
                 copay         TEXT,             -- patient co-pay portion
                 pc            TEXT,             -- PC (Professional Courtesy) discount
                 paid_in_full  INTEGER NOT NULL DEFAULT 0,
+                from_stock    INTEGER NOT NULL DEFAULT 0,   -- fulfilled from stock
+                to_order      INTEGER NOT NULL DEFAULT 0,   -- needs to be ordered
                 mail_when_in  INTEGER NOT NULL DEFAULT 0,
                 mailed_out    INTEGER NOT NULL DEFAULT 0,
                 year_max_out  INTEGER NOT NULL DEFAULT 0,
@@ -569,6 +571,9 @@ def init_db() -> None:
         for col in ("total", "copay", "pc"):
             if meas_cols and col not in meas_cols:
                 conn.execute(f"ALTER TABLE patient_measurements ADD COLUMN {col} TEXT")
+        for col in ("from_stock", "to_order"):
+            if meas_cols and col not in meas_cols:
+                conn.execute(f"ALTER TABLE patient_measurements ADD COLUMN {col} INTEGER NOT NULL DEFAULT 0")
         pat_cols2 = {row["name"] for row in conn.execute("PRAGMA table_info(patients)")}
         if pat_cols2 and "lightspeed_customer_id" not in pat_cols2:
             conn.execute("ALTER TABLE patients ADD COLUMN lightspeed_customer_id TEXT")
@@ -601,10 +606,21 @@ def init_db() -> None:
             seed = [("BC", "Blue Cross"), ("CL", "Canada Life"), ("GH", "GreenShield"),
                     ("GS", "GroupSource"), ("CL-DR", "Canada Life — Dr"),
                     ("Chambers", "Chambers Plan"), ("BC-VAC", "Blue Cross — VAC"),
+                    ("Sun Life", "Sun Life"), ("Desjardins", "Desjardins"),
                     ("PC", "Patient copay / private")]
             conn.executemany(
                 "INSERT INTO insurance_providers (code, label, sort_order, active) "
                 "VALUES (?, ?, ?, 1)", [(c, l, i * 10) for i, (c, l) in enumerate(seed)])
+        # Ensure newer standard providers exist on already-seeded databases. Only
+        # inserts when the code is entirely absent, so an admin who removes one
+        # (soft-delete keeps the row) won't see it reappear.
+        for code, label in [("Sun Life", "Sun Life"), ("Desjardins", "Desjardins")]:
+            if not conn.execute("SELECT 1 FROM insurance_providers WHERE code = ?",
+                                (code,)).fetchone():
+                nxt = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 "
+                                   "FROM insurance_providers").fetchone()[0]
+                conn.execute("INSERT INTO insurance_providers (code, label, sort_order, active) "
+                             "VALUES (?, ?, ?, 1)", (code, label, nxt))
 
 
 # --- Users -------------------------------------------------------------------
@@ -1596,9 +1612,11 @@ _MEASUREMENT_FIELDS = [
     "measure_date", "ankle_right", "ankle_left", "calf_right", "calf_left",
     "calf_length", "thigh_right", "thigh_left", "thigh_length", "hip", "shoe_size",
     "model_fitted", "invoice_no", "billed", "total", "copay", "pc",
-    "paid_in_full", "mail_when_in", "mailed_out", "year_max_out", "notes",
+    "paid_in_full", "mail_when_in", "mailed_out", "year_max_out",
+    "from_stock", "to_order", "notes",
 ]
-_MEASUREMENT_BOOLS = {"paid_in_full", "mail_when_in", "mailed_out", "year_max_out"}
+_MEASUREMENT_BOOLS = {"paid_in_full", "mail_when_in", "mailed_out", "year_max_out",
+                      "from_stock", "to_order"}
 
 
 def _clean_measurement(fields: dict) -> dict:

@@ -50,10 +50,12 @@
     <form method="post" action="/insurance" class="ins-form">
       <label><span>Patient</span><input type="text" name="patient_name" placeholder="Patient name" required></label>
       <label><span>Provider</span>
-        <select name="provider">
+        <select name="provider" onchange="otherToggle(this,'provider_other')">
           <option value="">—</option>
           {% for p in providers %}<option value="{{ p.code }}">{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>{% endfor %}
-        </select></label>
+          <option value="__other__">Other — type it in</option>
+        </select>
+        <input type="text" name="provider_other" id="provider_other" placeholder="Provider name" style="display:none;margin-top:.35rem"></label>
       <label><span>Amount ($)</span><input type="text" inputmode="decimal" name="amount"></label>
       <label><span>Date</span><input type="date" name="claim_date" value="{{ today }}"></label>
       <label><span>Reference #</span><input type="text" name="claim_ref"></label>
@@ -191,4 +193,10 @@
     .banner{ border:1px solid; border-radius:10px; padding:.6rem .9rem; margin-bottom:1rem; }
     @media (max-width:720px){ .ins-tiles{ grid-template-columns:1fr 1fr; } .ins-form{ grid-template-columns:1fr 1fr; } }
   </style>
+  <script>
+    function otherToggle(sel, id){
+      var box = document.getElementById(id);
+      if(box){ box.style.display = (sel.value === '__other__') ? '' : 'none'; if(sel.value==='__other__') box.focus(); }
+    }
+  </script>
 {% endblock %}

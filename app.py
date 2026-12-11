@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.58.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.59.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3116,9 +3116,12 @@ def _maybe_log_fitting_claim(request, patient_id, measurement_id, form, user) ->
     # claim amount (if the user typed one) wins.
     remainder = max(0.0, _money(form.get("total")) - _money(form.get("copay")) - _money(form.get("pc")))
     amount = form.get("claim_amount") or (f"{remainder:.2f}" if remainder else "") or form.get("billed") or ""
+    provider = form.get("claim_provider")
+    if provider == "__other__":
+        provider = (form.get("claim_provider_other") or "").strip()
     db.add_insurance_claim(
         created_by=user["email"], patient_id=patient_id, patient_name=name,
-        provider=form.get("claim_provider"), amount=amount,
+        provider=provider, amount=amount,
         claim_date=form.get("claim_date") or form.get("measure_date"),
         status="Unpaid", submitted=form.get("claim_submitted"),
         claim_ref=form.get("claim_ref"), measurement_id=measurement_id, source="fitting")
@@ -3162,6 +3165,8 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
     import json
     form = await request.form()
     data = {k: (form.get(k) or "").strip() for k in GARMENT_FIELDS}
+    if data.get("insurance_co") == "__other__":
+        data["insurance_co"] = (form.get("insurance_co_other") or "").strip()
     db.set_garment_profile(patient_id, json.dumps(data))
     request.session["patients_flash"] = {"ok": True, "msg": "Insurance & billing details saved."}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
@@ -3249,10 +3254,13 @@ async def insurance_create(request: Request):
         request.session["insurance_flash"] = {"ok": False, "msg": "Add at least a patient name or amount."}
         return RedirectResponse("/insurance", status_code=303)
     pid = form.get("patient_id")
+    provider = form.get("provider")
+    if provider == "__other__":
+        provider = (form.get("provider_other") or "").strip()
     db.add_insurance_claim(
         created_by=user["email"], patient_name=name,
         patient_id=int(pid) if (pid or "").isdigit() else None,
-        provider=form.get("provider"), amount=form.get("amount"),
+        provider=provider, amount=form.get("amount"),
         claim_date=form.get("claim_date"), status=form.get("status") or "Unpaid",
         submitted=form.get("submitted"), claim_ref=form.get("claim_ref"),
         notes=form.get("notes"), source="manual")
@@ -3483,6 +3491,33 @@ async def photos_upload(request: Request, patient_id: int = Form(...),
         "framing_score": meta["framing_score"], "framing_note": meta["framing_note"],
         "thumb_url": f"/photos/thumb/{photo_id}", "std_url": f"/photos/file/{photo_id}",
         "position": position["name"],
+    }
+
+
+@app.post("/photos/headshot")
+async def photos_capture_headshot(request: Request, patient_id: int = Form(...),
+                                  image: UploadFile = File(...)):
+    """Capture a profile headshot from the photo-capture screen (JSON reply, so
+    the capture flow handles it like a position shot)."""
+    user, resp = _guard(request, "manage_photos")
+    if resp:
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    patient = db.get_patient(patient_id)
+    if not patient:
+        return JSONResponse({"error": "Unknown patient."}, status_code=400)
+    data = await image.read()
+    if not data:
+        return JSONResponse({"error": "No image received."}, status_code=400)
+    try:
+        saved = photos_svc.store_headshot(patient, data)
+        db.set_patient_headshot(patient_id, saved["headshot_path"], saved["thumb_path"])
+    except Exception as exc:  # noqa: BLE001
+        return JSONResponse({"error": f"Couldn't save headshot: {exc}"}, status_code=500)
+    return {
+        "ok": True, "framing_score": None, "framing_note": "Profile headshot saved.",
+        "thumb_url": f"/patients/{patient_id}/headshot?v={datetime.now().timestamp()}",
+        "std_url": f"/patients/{patient_id}/headshot?full=1&v={datetime.now().timestamp()}",
+        "position": "Headshot",
     }
 
 

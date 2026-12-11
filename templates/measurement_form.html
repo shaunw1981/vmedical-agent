@@ -37,11 +37,11 @@
         {{ mf_num('Calf — Right', 'calf_right', m) }}
         {{ mf_num('Calf — Left', 'calf_left', m) }}
         {{ mf_num('Calf Length', 'calf_length', m) }}
-        {{ mf_num('Hip', 'hip', m) }}
+        {{ mf_txt('Shoe Size', 'shoe_size', m) }}
         {{ mf_num('Thigh — Right', 'thigh_right', m) }}
         {{ mf_num('Thigh — Left', 'thigh_left', m) }}
         {{ mf_num('Thigh Length', 'thigh_length', m) }}
-        {{ mf_txt('Shoe Size', 'shoe_size', m) }}
+        {{ mf_num('Hip', 'hip', m) }}
       </div>
     </div>
 
@@ -62,6 +62,8 @@
           <input type="text" id="f_remainder" class="mf-readonly" readonly placeholder="Total − Co-Pay − PC"></label>
       </div>
       <div class="mf-toggles">
+        {{ mf_bool('From stock', 'from_stock', m) }}
+        {{ mf_bool('To be ordered', 'to_order', m) }}
         {{ mf_bool('Paid in full', 'paid_in_full', m) }}
         {{ mf_bool('Mail when in', 'mail_when_in', m) }}
         {{ mf_bool('Mailed out', 'mailed_out', m) }}
@@ -76,10 +78,14 @@
         <input type="checkbox" name="claim_make" value="1" id="claim_make"> Sold compression stockings — log an insurance claim for this fitting</label>
       <div class="mf-grid" id="claim_fields" style="opacity:.5">
         <label class="mf-field"><span>Provider</span>
-          <select name="claim_provider">
+          <select name="claim_provider" id="claim_provider"
+                  onchange="document.getElementById('claim_provider_other').style.display = this.value==='__other__' ? '' : 'none'">
             <option value="">— select —</option>
             {% for p in providers %}<option value="{{ p.code }}">{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>{% endfor %}
-          </select></label>
+            <option value="__other__">Other — type it in</option>
+          </select>
+          <input type="text" name="claim_provider_other" id="claim_provider_other"
+                 placeholder="Provider name" style="display:none;margin-top:.35rem"></label>
         <label class="mf-field"><span>Amount ($)</span>
           <input type="text" inputmode="decimal" name="claim_amount" id="claim_amount" placeholder="remainder (Total − Co-Pay − PC)"></label>
         <label class="mf-field"><span>Claim date</span>
