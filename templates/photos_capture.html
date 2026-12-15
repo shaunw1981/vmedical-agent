@@ -37,6 +37,13 @@
         {% endfor %}
         <option value="headshot" data-aw="4" data-ah="5" data-guide="">📷 Headshot (profile photo)</option>
       </select>
+      {% if procedures %}
+      <label for="procedureSelect" class="cap-step-label" style="margin-top:.7rem;display:block">Procedure <span class="muted" style="font-weight:400">(optional)</span></label>
+      <select id="procedureSelect">
+        <option value="">— none —</option>
+        {% for pr in procedures %}<option value="{{ pr.name }}">{{ pr.name }}</option>{% endfor %}
+      </select>
+      {% endif %}
       {% if not positions %}<p class="muted">No positions set up yet — <a href="/photos/positions">add some</a>.</p>{% endif %}
     </div>
 
@@ -91,7 +98,7 @@
     .cap-step{ padding:.7rem 0; border-top:1px solid var(--line); }
     .cap-step:first-child{ border-top:0; padding-top:0; }
     .cap-step-label{ font-size:.78rem; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--muted); margin-bottom:.45rem; }
-    #patientSearch, #positionSelect{ width:100%; box-sizing:border-box; padding:.6rem .75rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; background:#fff; color:inherit; }
+    #patientSearch, #positionSelect, #procedureSelect{ width:100%; box-sizing:border-box; padding:.6rem .75rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; background:#fff; color:inherit; }
     .cap-results{ border:1px solid var(--line); border-radius:8px; margin-top:.3rem; overflow:hidden; }
     .cap-results button{ display:block; width:100%; text-align:left; background:#fff; border:0; border-top:1px solid var(--line); padding:.6rem .7rem; cursor:pointer; font-size:.95rem; }
     .cap-results button:first-child{ border-top:0; }
@@ -263,7 +270,11 @@
       var headshot = (p.id === "headshot");
       var fd = new FormData();
       fd.append("patient_id", state.patientId);
-      if(!headshot){ fd.append("position_id", p.id); }
+      if(!headshot){
+        fd.append("position_id", p.id);
+        var pr = document.getElementById("procedureSelect");
+        if(pr && pr.value){ fd.append("procedure", pr.value); }
+      }
       fd.append("image", blob, "capture.jpg");
       fetch(headshot ? "/photos/headshot" : "/photos/upload", { method:"POST", body: fd })
         .then(function(r){ return r.json(); })

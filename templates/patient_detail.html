@@ -417,7 +417,14 @@
     {% if photo_count == 0 %}
       <p class="muted" style="margin:.8rem 0 0">No photos yet.{% if can_photos %} Tap “Add photos” to start a baseline set.{% endif %}</p>
     {% else %}
-      <p class="muted" style="margin:.2rem 0 .7rem;font-size:.82rem">Each row is a visit — scan an angle down the column to see progress over time.</p>
+      <p class="muted" style="margin:.2rem 0 .5rem;font-size:.82rem">Each row is a visit — scan an angle down the column to see progress over time.</p>
+      {% if photo_procedures_used %}
+      <div class="pg-filter" id="pgFilter">
+        <span class="muted" style="font-size:.78rem">Procedure:</span>
+        <button type="button" class="pg-chip on" data-proc="">All</button>
+        {% for pr in photo_procedures_used %}<button type="button" class="pg-chip" data-proc="{{ pr }}">{{ pr }}</button>{% endfor %}
+      </div>
+      {% endif %}
       <div class="pg-wrap">
         <table class="pg">
           <thead>
@@ -435,12 +442,13 @@
               {% set posname = photo_positions[col] %}
               <td>
                 {% for ph in cell %}
-                <figure class="ph-card">
+                <figure class="ph-card" data-proc="{{ ph.procedure or '' }}">
                   <a class="lb-link" href="/photos/file/{{ ph.id }}"
                      data-full="/photos/file/{{ ph.id }}" data-col="{{ col }}"
                      data-pos="{{ posname }}" data-date="{{ ph.created_at[:10] }}">
                     <img src="/photos/thumb/{{ ph.id }}" alt="{{ posname }} on {{ ph.created_at[:10] }}" loading="lazy">
                   </a>
+                  {% if ph.procedure %}<span class="ph-proc" title="Procedure">{{ ph.procedure }}</span>{% endif %}
                   {% if ph.framing_score is not none %}
                     <span class="ph-score {{ 'good' if ph.framing_score >= 85 else ('mid' if ph.framing_score >= 70 else 'low') }}"
                           title="{{ ph.framing_note }}">{{ ph.framing_score }}%</span>
@@ -539,6 +547,14 @@
     .ph-actions{ display:flex; gap:.6rem; align-items:center; justify-content:center; margin-top:.2rem; }
     .ph-actions a, .ph-actions button{ background:none; border:0; cursor:pointer; font-size:.9rem; text-decoration:none; color:var(--muted); padding:0; }
     .ph-actions form{ display:inline; }
+    .ph-proc{ position:absolute; left:5px; bottom:34px; max-width:102px; font-size:.64rem; font-weight:700;
+      background:rgba(94,107,81,.92); color:#fff; padding:.08rem .34rem; border-radius:5px; white-space:nowrap;
+      overflow:hidden; text-overflow:ellipsis; }
+    .pg-filter{ display:flex; flex-wrap:wrap; gap:.35rem; align-items:center; margin:.2rem 0 .6rem; }
+    .pg-chip{ font-size:.78rem; border:1px solid var(--line); background:var(--surface,#fff); color:inherit;
+      border-radius:999px; padding:.22rem .7rem; cursor:pointer; }
+    .pg-chip.on{ background:var(--brand,#7c8a73); color:#fff; border-color:var(--brand,#7c8a73); }
+    .ph-card.pg-hidden{ display:none; }
 
     /* compression measurements */
     .mt-profile{ margin:.7rem 0; }
@@ -638,6 +654,22 @@
       if(e.key==='Escape') close();
       else if(e.key==='ArrowLeft') show(cur-1);
       else if(e.key==='ArrowRight') show(cur+1);
+    });
+  })();
+
+  // ---- Progress-photo procedure filter ----
+  (function(){
+    var bar = document.getElementById('pgFilter');
+    if(!bar) return;
+    var cards = Array.prototype.slice.call(document.querySelectorAll('.ph-card'));
+    bar.addEventListener('click', function(e){
+      var b = e.target.closest('.pg-chip'); if(!b) return;
+      bar.querySelectorAll('.pg-chip').forEach(function(c){ c.classList.toggle('on', c === b); });
+      var want = b.getAttribute('data-proc') || '';
+      cards.forEach(function(card){
+        var p = card.getAttribute('data-proc') || '';
+        card.classList.toggle('pg-hidden', !!want && p !== want);
+      });
     });
   })();
   </script>

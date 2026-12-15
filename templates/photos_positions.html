@@ -96,7 +96,43 @@
     </form>
   </div>
 
+  <div class="card" id="procedures">
+    <h2 style="font-size:1.05rem;margin:0 0 .3rem;color:#5E6B51">Procedure / service categories</h2>
+    <p class="muted" style="margin:.1rem 0 .7rem;font-size:.88rem">The categories a photo can be filed under
+      (Sclero, IPL, EVLT &amp; UGF, …). These show on each patient's progress photos and in the capture screen.
+      Removing one keeps it on existing photos — it just hides it from the pickers.</p>
+    <div class="proc-head"><span>Category</span><span>Active</span><span></span></div>
+    {% for pr in procedures %}
+    <form method="post" action="/photos/procedures" class="proc-row">
+      <input type="hidden" name="procedure_id" value="{{ pr.id }}">
+      <input type="text" name="name" value="{{ pr.name }}">
+      <label class="ctr"><input type="checkbox" name="active" value="1" {{ 'checked' if pr.active }}></label>
+      <span class="acts">
+        <button class="btn secondary sm" type="submit">Save</button>
+        <button class="btn ghost sm" type="submit" name="action" value="delete"
+                onclick="return confirm('Hide this category from the pickers?')">Remove</button>
+      </span>
+    </form>
+    {% endfor %}
+    <form method="post" action="/photos/procedures" class="proc-add">
+      <input type="hidden" name="action" value="add">
+      <input type="text" name="name" placeholder="New category (e.g. Botox)" required>
+      <button class="btn" type="submit">+ Add category</button>
+    </form>
+  </div>
+
   <style>
+    .proc-head{ display:grid; grid-template-columns:1fr 60px auto; gap:.5rem; align-items:center;
+      padding:0 .2rem .35rem; color:var(--muted); font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; }
+    .proc-row{ display:grid; grid-template-columns:1fr 60px auto; gap:.5rem; align-items:center;
+      padding:.35rem .2rem; border-top:1px solid #eef1ea; }
+    .proc-row input[type=text]{ border:1px solid var(--line); border-radius:7px; padding:.4rem .5rem;
+      font-size:.9rem; background:var(--surface,#fff); color:inherit; width:100%; box-sizing:border-box; }
+    .proc-row .ctr{ text-align:center; } .proc-row .acts{ display:flex; gap:.35rem; }
+    .proc-add{ display:flex; gap:.5rem; flex-wrap:wrap; margin-top:.9rem; padding-top:.9rem; border-top:1px solid var(--line); }
+    .proc-add input{ padding:.5rem .6rem; border:1px solid var(--line); border-radius:9px; background:var(--surface,#fff); color:inherit; }
+    .btn.sm{ padding:.3rem .6rem; font-size:.8rem; }
+
     .pos-row{ display:flex; gap:1rem; align-items:flex-start; flex-wrap:wrap; }
     .pos-guide{ flex:0 0 auto; width:96px; }
     .pos-guide img{ width:96px; height:128px; object-fit:contain; border:1px solid var(--line); border-radius:8px; background:#faf9f6; }

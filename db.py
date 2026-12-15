@@ -299,7 +299,18 @@ def init_db() -> None:
                 framing_note   TEXT,
                 taken_by       TEXT,
                 source         TEXT NOT NULL DEFAULT 'capture',  -- 'capture'|'import'
-                content_hash   TEXT             -- SHA-256 of the source image bytes
+                content_hash   TEXT,            -- SHA-256 of the source image bytes
+                procedure      TEXT             -- procedure/service category (e.g. Sclero, IPL)
+            );
+
+            -- The procedure/service categories a photo can belong to (Sclero,
+            -- EVLT & UGF, IPL, ZO, VISIA, …). Seeded from the archive's folders;
+            -- editable on the Positions page.
+            CREATE TABLE IF NOT EXISTS photo_procedures (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                name        TEXT NOT NULL,
+                sort_order  INTEGER NOT NULL DEFAULT 0,
+                active      INTEGER NOT NULL DEFAULT 1
             );
 
             -- Clinical notes on a patient (local).
@@ -566,8 +577,16 @@ def init_db() -> None:
             # SHA-256 of the standardized image, so the same photo can't be
             # imported twice even when it arrives from a different archive path.
             conn.execute("ALTER TABLE patient_photos ADD COLUMN content_hash TEXT")
+        if photo_cols and "procedure" not in photo_cols:
+            conn.execute("ALTER TABLE patient_photos ADD COLUMN procedure TEXT")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_patient_hash "
                      "ON patient_photos (patient_id, content_hash)")
+        # Seed the procedure categories once, from the archive's service folders.
+        if not conn.execute("SELECT COUNT(*) FROM photo_procedures").fetchone()[0]:
+            procs = ["DS", "EVLT & UGF", "Sclero", "IPL", "ZO", "VISIA", "Refirme",
+                     "Lamprobe", "Hypopigmentation", "LV", "Misc"]
+            conn.executemany("INSERT INTO photo_procedures (name, sort_order, active) "
+                             "VALUES (?, ?, 1)", [(p, i * 10) for i, p in enumerate(procs)])
         meas_cols = {row["name"] for row in conn.execute("PRAGMA table_info(patient_measurements)")}
         for col in ("total", "copay", "pc"):
             if meas_cols and col not in meas_cols:
@@ -1399,7 +1418,7 @@ def add_patient_photo(patient_id: int, position_id: Optional[int], position_name
                       width: int, height: int, framing_score: Optional[int],
                       framing_note: str, taken_by: str,
                       created_at: str = "", source: str = "capture",
-                      content_hash: str = "") -> int:
+                      content_hash: str = "", procedure: str = "") -> int:
     # created_at carries the real capture date for imported photos (so the
     # timeline and "most recent = baseline" reflect when the shot was taken,
     # not when it was imported). Defaults to now for in-app captures.
@@ -1408,12 +1427,102 @@ def add_patient_photo(patient_id: int, position_id: Optional[int], position_name
         cur = conn.execute(
             "INSERT INTO patient_photos (created_at, patient_id, position_id, position_name, "
             "orig_path, std_path, thumb_path, width, height, framing_score, framing_note, "
-            "taken_by, source, content_hash) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "taken_by, source, content_hash, procedure) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (created_at, patient_id, position_id, position_name,
              orig_path, std_path, thumb_path, width, height, framing_score, framing_note,
-             taken_by, source or "capture", content_hash or None),
+             taken_by, source or "capture", content_hash or None, (procedure or "").strip() or None),
         )
         return int(cur.lastrowid)
+
+
+# --- Photo procedure/service categories --------------------------------------
+def list_photo_procedures(active_only: bool = True) -> list[dict]:
+    q = "SELECT * FROM photo_procedures"
+    if active_only:
+        q += " WHERE active = 1"
+    q += " ORDER BY sort_order, name"
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(q)]
+
+
+def add_photo_procedure(name: str) -> int:
+    name = (name or "").strip()
+    if not name:
+        return 0
+    with _connect() as conn:
+        if conn.execute("SELECT 1 FROM photo_procedures WHERE name = ?", (name,)).fetchone():
+            return 0
+        nxt = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM photo_procedures").fetchone()[0]
+        cur = conn.execute("INSERT INTO photo_procedures (name, sort_order, active) VALUES (?, ?, 1)",
+                           (name, nxt))
+        return int(cur.lastrowid)
+
+
+def update_photo_procedure(proc_id: int, **fields) -> None:
+    allowed = {k: v for k, v in fields.items() if k in ("name", "sort_order", "active")}
+    if not allowed:
+        return
+    cols = ", ".join(f"{k} = ?" for k in allowed)
+    with _connect() as conn:
+        conn.execute(f"UPDATE photo_procedures SET {cols} WHERE id = ?", (*allowed.values(), proc_id))
+
+
+def delete_photo_procedure(proc_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE photo_procedures SET active = 0 WHERE id = ?", (proc_id,))
+
+
+def ensure_photo_procedure(name: str) -> None:
+    """Add a procedure category if it isn't already present (active or not).
+    Used by the archive backfill when it meets a folder we haven't seen."""
+    name = (name or "").strip()
+    if not name:
+        return
+    with _connect() as conn:
+        if not conn.execute("SELECT 1 FROM photo_procedures WHERE name = ?", (name,)).fetchone():
+            nxt = conn.execute("SELECT COALESCE(MAX(sort_order), 0) + 10 FROM photo_procedures").fetchone()[0]
+            conn.execute("INSERT INTO photo_procedures (name, sort_order, active) VALUES (?, ?, 1)",
+                         (name, nxt))
+
+
+def set_photo_procedure_by_hash(patient_id: int, content_hash: str, procedure: str) -> int:
+    """Set the procedure on the photo(s) matching a patient + content hash that
+    don't have one yet. Returns the number of rows updated. For the backfill."""
+    if not content_hash:
+        return 0
+    with _connect() as conn:
+        cur = conn.execute(
+            "UPDATE patient_photos SET procedure = ? WHERE patient_id = ? AND content_hash = ? "
+            "AND (procedure IS NULL OR procedure = '')",
+            ((procedure or "").strip() or None, patient_id, content_hash))
+        return cur.rowcount
+
+
+def set_photo_procedure_by_date_pos(patient_id: int, date: str, position_name: str,
+                                    procedure: str) -> int:
+    """Set the procedure on imported photos matched by patient + capture date +
+    pose, which is exactly how the importer keyed them. Only fills blanks.
+    Returns rows updated. For the archive procedure backfill."""
+    with _connect() as conn:
+        cur = conn.execute(
+            "UPDATE patient_photos SET procedure = ? WHERE patient_id = ? "
+            "AND substr(created_at, 1, 10) = ? AND position_name = ? "
+            "AND (procedure IS NULL OR procedure = '')",
+            ((procedure or "").strip() or None, patient_id, date, position_name))
+        return cur.rowcount
+
+
+def count_photos_without_procedure() -> int:
+    with _connect() as conn:
+        return conn.execute("SELECT COUNT(*) FROM patient_photos WHERE source = 'import' "
+                            "AND (procedure IS NULL OR procedure = '')").fetchone()[0]
+
+
+def photo_procedures_in_use(patient_id: int) -> list[str]:
+    with _connect() as conn:
+        return [r[0] for r in conn.execute(
+            "SELECT DISTINCT procedure FROM patient_photos WHERE patient_id = ? "
+            "AND procedure IS NOT NULL AND procedure != '' ORDER BY procedure", (patient_id,))]
 
 
 def set_photo_content_hash(photo_id: int, content_hash: str) -> None:

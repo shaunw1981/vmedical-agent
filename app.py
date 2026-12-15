@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.60.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.61.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2801,6 +2801,7 @@ def patient_detail(request: Request, patient_id: int):
              patient_info=patient_info,
              photo_positions=pos_positions, photo_rows=photo_rows,
              photo_count=len(photos_rows),
+             photo_procedures_used=db.photo_procedures_in_use(patient_id),
              timeline=timeline, documents=documents,
              measurements=db.list_patient_measurements(patient_id),
              garment_profile=_garment_profile(patient),
@@ -3461,13 +3462,15 @@ def photos_capture(request: Request, patient_id: int = 0):
     return templates.TemplateResponse(
         "photos_capture.html",
         _ctx(request, user, positions=db.list_photo_positions(active_only=True),
+             procedures=db.list_photo_procedures(active_only=True),
              preset_patient=({"id": preset["id"], "label": _patient_label(preset)} if preset else None)),
     )
 
 
 @app.post("/photos/upload")
 async def photos_upload(request: Request, patient_id: int = Form(...),
-                        position_id: int = Form(...), image: UploadFile = File(...)):
+                        position_id: int = Form(...), image: UploadFile = File(...),
+                        procedure: str = Form("")):
     user, resp = _guard(request, "manage_photos")
     if resp:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -3487,7 +3490,8 @@ async def photos_upload(request: Request, patient_id: int = Form(...),
     photo_id = db.add_patient_photo(
         patient_id, position_id, position["name"], meta["orig_path"], meta["std_path"],
         meta["thumb_path"], meta["width"], meta["height"], meta["framing_score"],
-        meta["framing_note"], user["email"], content_hash=meta.get("content_hash", ""))
+        meta["framing_note"], user["email"], content_hash=meta.get("content_hash", ""),
+        procedure=(procedure or "").strip())
     return {
         "ok": True, "photo_id": photo_id,
         "framing_score": meta["framing_score"], "framing_note": meta["framing_note"],
@@ -3622,8 +3626,28 @@ def photos_positions(request: Request):
         "photos_positions.html",
         _ctx(request, user, positions=db.list_photo_positions(active_only=False),
              samples=db.position_photo_samples(),
+             procedures=db.list_photo_procedures(active_only=False),
              flash=request.session.pop("positions_flash", None)),
     )
+
+
+@app.post("/photos/procedures")
+async def photos_procedures_save(request: Request):
+    user, resp = _guard(request, "manage_photos")
+    if resp:
+        return resp
+    form = await request.form()
+    pid = form.get("procedure_id")
+    if form.get("action") == "add":
+        db.add_photo_procedure(form.get("name") or "")
+    elif pid and (pid or "").isdigit():
+        if form.get("action") == "delete":
+            db.delete_photo_procedure(int(pid))
+        else:
+            db.update_photo_procedure(int(pid), name=form.get("name"),
+                                      active=1 if form.get("active") else 0)
+    request.session["positions_flash"] = {"ok": True, "msg": "Procedures updated."}
+    return RedirectResponse("/photos/positions#procedures", status_code=303)
 
 
 @app.post("/photos/positions/save")
