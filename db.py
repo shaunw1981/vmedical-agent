@@ -1195,7 +1195,8 @@ def count_patients(include_inactive: bool = False) -> int:
 # --- Duplicate detection + merge --------------------------------------------
 # Every table that points at a patient; a merge moves all of these.
 _PATIENT_CHILD_TABLES = ("appointments", "patient_photos", "patient_notes",
-                         "patient_treatments", "patient_measurements", "patient_documents")
+                         "patient_treatments", "patient_measurements", "patient_documents",
+                         "insurance_claims", "patient_questionnaires", "lightspeed_sales")
 
 # A few common nickname ↔ formal pairs; prefix/fuzzy matching covers the rest.
 _NICKNAMES = {
@@ -1290,7 +1291,7 @@ def find_duplicate_candidates(max_groups: int = 300) -> list[dict]:
     import difflib
     with _connect() as conn:
         rows = [dict(r) for r in conn.execute(
-            "SELECT id, first_name, last_name, email, phone, headshot_thumb, created_at "
+            "SELECT id, first_name, last_name, email, phone, dob, headshot_thumb, created_at "
             "FROM patients WHERE active = 1").fetchall()]
         uf = _Union()
         reasons: dict[frozenset, str] = {}
@@ -1335,6 +1336,21 @@ def find_duplicate_candidates(max_groups: int = 300) -> list[dict]:
                     last_same = la == lb
                     last_sim = last_same or difflib.SequenceMatcher(None, la, lb).ratio() >= 0.88
                     if not last_sim:
+                        continue
+                    # If both records carry a birthdate and they differ, they are
+                    # two different people who happen to share a name — never the
+                    # same patient, so don't flag them. (This cleans up name-only
+                    # false positives now that the EMR import gave records a DOB.)
+                    da, dbb = (a["dob"] or "").strip(), (b["dob"] or "").strip()
+                    if da and dbb and da != dbb:
+                        continue
+                    # Likewise, two contactable records with different emails or
+                    # different phones are different people who share a name.
+                    ea, eb = (a["email"] or "").strip().lower(), (b["email"] or "").strip().lower()
+                    if ea and eb and ea != eb:
+                        continue
+                    pa, pb = _norm_phone(a["phone"]), _norm_phone(b["phone"])
+                    if len(pa) >= 7 and len(pb) >= 7 and pa != pb:
                         continue
                     if _first_names_match(a["first_name"], b["first_name"]):
                         why = "same name" if (last_same and _norm_name(a["first_name"]) ==
@@ -1390,12 +1406,25 @@ def merge_patients(keep_id: int, dup_id: int, by: str = "") -> dict:
             cur = conn.execute(f"UPDATE {t} SET patient_id = ? WHERE patient_id = ?",
                                (keep_id, dup_id))
             moved[t] = cur.rowcount
-        # Fill blanks on the kept record from the duplicate.
+        # Fill any blank field on the kept record from the duplicate. We copy
+        # every patient column (so EMR details imported onto one record survive
+        # a merge into the other), except the structural/identity ones and notes
+        # (appended below). A field counts as blank when it is NULL/empty, and
+        # deceased is treated as blank when 0 so a "deceased" flag carries over.
+        _never = {"id", "created_at", "updated_at", "active", "notes"}
         upd = {}
-        for f in ("email", "phone", "dob", "ghl_contact_id", "headshot_path",
-                  "headshot_thumb", "garment_profile"):
-            if not (str(keep.get(f) or "").strip()) and str(dup.get(f) or "").strip():
-                upd[f] = dup[f]
+        for f in keep.keys():
+            if f in _never:
+                continue
+            dv = dup.get(f)
+            if f == "deceased":
+                if not keep.get("deceased") and dv:
+                    upd["deceased"] = dv
+                continue
+            keep_blank = not str(keep.get(f) or "").strip()
+            dup_has = str(dv or "").strip()
+            if keep_blank and dup_has:
+                upd[f] = dv
         kn, dn = (keep.get("notes") or "").strip(), (dup.get("notes") or "").strip()
         if dn and dn not in kn:
             upd["notes"] = (kn + "\n" + dn).strip() if kn else dn
