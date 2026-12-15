@@ -55,6 +55,34 @@
     </details>
   </div>
 
+  {# ---- EMR details (imported from the clinic's EMR patient list) ---- #}
+  {% set _addr = [patient.address, patient.city, patient.province, patient.postal_code, patient.country]|select|join(', ') %}
+  {% if patient.emr_key or patient.health_card or _addr or patient.first_appt or patient.sex %}
+  <div class="card" id="emr-details">
+    <div style="display:flex;justify-content:space-between;align-items:baseline;gap:.6rem;flex-wrap:wrap">
+      <h2 style="font-size:1.05rem;margin:0;color:#5E6B51">Patient details <span class="muted" style="font-weight:400;font-size:.78rem">from EMR</span></h2>
+      {% if patient.emr_status %}<span class="tag {{ 'responded' if patient.emr_status == 'Active' else 'new' }}">{{ patient.emr_status }}</span>{% endif %}
+    </div>
+    <div class="emr-grid">
+      {% if patient.sex %}<div class="emr-r"><span class="k">Sex</span><span class="v">{{ patient.sex }}</span></div>{% endif %}
+      {% if patient.health_card %}<div class="emr-r"><span class="k">Health card</span><span class="v">{{ patient.health_card }}{% if patient.health_card_authority %} <span class="muted">({{ patient.health_card_authority }})</span>{% endif %}</span></div>{% endif %}
+      {% if _addr %}<div class="emr-r"><span class="k">Address</span><span class="v">{{ _addr }}</span></div>{% endif %}
+      {% if patient.referring_provider %}<div class="emr-r"><span class="k">Referring provider</span><span class="v">{{ patient.referring_provider }}{% if patient.referring_provider_phone %} · {{ patient.referring_provider_phone }}{% endif %}</span></div>{% endif %}
+      {% if patient.family_provider %}<div class="emr-r"><span class="k">Family provider</span><span class="v">{{ patient.family_provider }}{% if patient.family_provider_phone %} · {{ patient.family_provider_phone }}{% endif %}</span></div>{% endif %}
+      {% if patient.first_appt %}<div class="emr-r"><span class="k">First appointment</span><span class="v">{{ patient.first_appt }}</span></div>{% endif %}
+      {% if patient.last_appt %}<div class="emr-r"><span class="k">Last appointment</span><span class="v">{{ patient.last_appt }}</span></div>{% endif %}
+      {% if patient.deceased %}<div class="emr-r"><span class="k">Deceased</span><span class="v">{{ patient.deceased_date or 'Yes' }}</span></div>{% endif %}
+    </div>
+    {% if patient.emr_key %}<p class="muted" style="font-size:.74rem;margin:.6rem 0 0">EMR id {{ patient.emr_key }}{% if patient.emr_synced_at %} · synced {{ patient.emr_synced_at[:10] }}{% endif %}</p>{% endif %}
+  </div>
+  <style>
+    #emr-details .emr-grid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:.1rem .9rem; margin-top:.5rem; }
+    #emr-details .emr-r{ display:flex; gap:.6rem; padding:.3rem 0; border-top:1px solid #f0f2ed; font-size:.9rem; }
+    #emr-details .emr-r .k{ color:var(--muted); flex:0 0 42%; }
+    #emr-details .emr-r .v{ flex:1; }
+  </style>
+  {% endif %}
+
   {# ---- Quick add: note + treatment ---- #}
   <div class="pd-quick">
     <div class="card">

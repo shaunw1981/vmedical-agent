@@ -264,7 +264,27 @@ def init_db() -> None:
                 headshot_path   TEXT,            -- profile/ID headshot (full), local path
                 headshot_thumb  TEXT,            -- small round avatar thumbnail
                 garment_profile TEXT,            -- JSON: compression-garment insurance/billing header
-                lightspeed_customer_id TEXT      -- link to the Lightspeed POS customer
+                lightspeed_customer_id TEXT,     -- link to the Lightspeed POS customer
+                -- EMR patient-list fields (imported from the clinic's EMR export)
+                sex             TEXT,
+                health_card     TEXT,
+                health_card_authority TEXT,
+                address         TEXT,
+                city            TEXT,
+                province        TEXT,
+                country         TEXT,
+                postal_code     TEXT,
+                referring_provider TEXT,
+                referring_provider_phone TEXT,
+                family_provider TEXT,
+                family_provider_phone TEXT,
+                first_appt      TEXT,
+                last_appt       TEXT,
+                emr_status      TEXT,
+                deceased        INTEGER NOT NULL DEFAULT 0,
+                deceased_date   TEXT,
+                emr_key         TEXT,             -- stable EMR id, for re-sync/matching
+                emr_synced_at   TEXT
             );
 
             -- The photo positions/poses the team can choose from (managed in
@@ -600,6 +620,18 @@ def init_db() -> None:
         pat_cols2 = {row["name"] for row in conn.execute("PRAGMA table_info(patients)")}
         if pat_cols2 and "lightspeed_customer_id" not in pat_cols2:
             conn.execute("ALTER TABLE patients ADD COLUMN lightspeed_customer_id TEXT")
+        if pat_cols2:
+            _emr_text = ("sex", "health_card", "health_card_authority", "address", "city",
+                         "province", "country", "postal_code", "referring_provider",
+                         "referring_provider_phone", "family_provider", "family_provider_phone",
+                         "first_appt", "last_appt", "emr_status", "deceased_date",
+                         "emr_key", "emr_synced_at")
+            for col in _emr_text:
+                if col not in pat_cols2:
+                    conn.execute(f"ALTER TABLE patients ADD COLUMN {col} TEXT")
+            if "deceased" not in pat_cols2:
+                conn.execute("ALTER TABLE patients ADD COLUMN deceased INTEGER NOT NULL DEFAULT 0")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_patients_emr_key ON patients (emr_key)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ls_sales_patient "
                      "ON lightspeed_sales (patient_id)")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_ls_sales_customer "
@@ -1029,7 +1061,12 @@ def count_survey_responses(survey_key: str = "patient_satisfaction") -> int:
 
 # --- Local patient directory -------------------------------------------------
 _PATIENT_FIELDS = {"first_name", "last_name", "email", "phone", "dob", "notes",
-                   "ghl_contact_id", "active", "lightspeed_customer_id"}
+                   "ghl_contact_id", "active", "lightspeed_customer_id",
+                   "sex", "health_card", "health_card_authority", "address", "city",
+                   "province", "country", "postal_code", "referring_provider",
+                   "referring_provider_phone", "family_provider", "family_provider_phone",
+                   "first_appt", "last_appt", "emr_status", "deceased", "deceased_date",
+                   "emr_key", "emr_synced_at"}
 
 
 def create_patient(first_name: str = "", last_name: str = "", email: str = "",
@@ -1051,6 +1088,29 @@ def get_patient(patient_id: int) -> Optional[dict]:
     with _connect() as conn:
         row = conn.execute("SELECT * FROM patients WHERE id = ?", (patient_id,)).fetchone()
         return dict(row) if row else None
+
+
+def get_patient_by_emr_key(emr_key: str) -> Optional[dict]:
+    if not emr_key:
+        return None
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM patients WHERE emr_key = ?", (emr_key,)).fetchone()
+        return dict(row) if row else None
+
+
+def find_patient_by_name_dob(first_name: str, last_name: str, dob: str) -> Optional[dict]:
+    """Match on first+last+DOB (the EMR export's near-unique key). Prefers an
+    active record."""
+    first = (first_name or "").strip().lower()
+    last = (last_name or "").strip().lower()
+    dob = (dob or "").strip()
+    if not (first and last and dob):
+        return None
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT * FROM patients WHERE lower(first_name) = ? AND lower(last_name) = ? "
+            "AND dob = ? ORDER BY active DESC, id", (first, last, dob)).fetchall()
+        return dict(rows[0]) if rows else None
 
 
 def get_patient_by_ghl(ghl_contact_id: str) -> Optional[dict]:
