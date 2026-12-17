@@ -25,7 +25,7 @@
           </div>
         </form>
       </details>
-      <h1 style="margin:0;min-width:0"><a href="/patients" class="muted" style="text-decoration:none">Patients</a> › {{ label }}</h1>
+      <h1 style="margin:0;min-width:0"><a href="/patients" class="muted" style="text-decoration:none">Patients</a> › {{ label }}{% if patient.middle_name %} <span class="muted" style="font-weight:400;font-size:.85em">(middle: {{ patient.middle_name }})</span>{% endif %}</h1>
     </div>
     <div style="display:flex;gap:.5rem;flex-wrap:wrap">
       {% if patient.ghl_contact_id %}<a class="btn ghost" href="/clients/{{ patient.ghl_contact_id }}">View in Contacts</a>{% endif %}
@@ -43,6 +43,7 @@
       <form method="post" action="/patients/{{ patient.id }}/edit" class="pt-form" style="margin-top:.6rem">
         <div class="pt-grid">
           <label class="field"><span>First name</span><input type="text" name="first_name" value="{{ patient.first_name }}"></label>
+          <label class="field"><span>Middle name</span><input type="text" name="middle_name" value="{{ patient.middle_name or '' }}"></label>
           <label class="field"><span>Last name</span><input type="text" name="last_name" value="{{ patient.last_name }}"></label>
           <label class="field"><span>Email</span><input type="email" name="email" value="{{ patient.email or '' }}"></label>
           <label class="field"><span>Phone</span><input type="text" name="phone" value="{{ patient.phone or '' }}"></label>
@@ -422,7 +423,7 @@
             <th>Total</th><th title="Co-Pay">Co-Pay</th><th title="PC — Professional Courtesy">PC</th>
             <th title="From stock">Stock</th><th title="To be ordered">Order</th>
             <th title="Paid in full">Paid</th><th title="Mail when in">Mail-in</th>
-            <th title="Mailed out">Mailed</th><th title="Year max out">Yr max</th>
+            <th title="Year max out">Yr max</th>
             <th>Notes</th><th></th>
           </tr>
         </thead>
@@ -438,7 +439,7 @@
             <td>{{ x.total or x.billed or '' }}</td><td>{{ x.copay or '' }}</td><td>{{ x.pc or '' }}</td>
             <td class="mt-yes">{{ '✓' if x.from_stock }}</td><td class="mt-yes">{{ '✓' if x.to_order }}</td>
             <td class="mt-yes">{{ '✓' if x.paid_in_full }}</td><td class="mt-yes">{{ '✓' if x.mail_when_in }}</td>
-            <td class="mt-yes">{{ '✓' if x.mailed_out }}</td><td class="mt-yes">{{ '✓' if x.year_max_out }}</td>
+            <td class="mt-yes">{{ '✓' if x.year_max_out }}</td>
             <td class="mt-notes">{{ x.notes or '' }}</td>
             <td class="mt-row-actions">
               <a href="/patients/{{ patient.id }}/measurements/{{ x.id }}/edit" title="Edit">✎</a>

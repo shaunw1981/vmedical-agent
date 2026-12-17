@@ -56,7 +56,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.73.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.74.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2679,14 +2679,15 @@ def api_patients_search(request: Request, q: str = ""):
 @app.post("/patients/new")
 def patients_new(request: Request, first_name: str = Form(""), last_name: str = Form(""),
                  email: str = Form(""), phone: str = Form(""), dob: str = Form(""),
-                 notes: str = Form("")):
+                 notes: str = Form(""), middle_name: str = Form("")):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
     if not (first_name.strip() or last_name.strip()):
         request.session["patients_flash"] = {"ok": False, "msg": "Enter at least a first or last name."}
         return RedirectResponse("/patients", status_code=303)
-    pid = db.create_patient(first_name, last_name, email, phone, dob, notes, created_by=user["email"])
+    pid = db.create_patient(first_name, last_name, email, phone, dob, notes,
+                            created_by=user["email"], middle_name=middle_name)
     return RedirectResponse(f"/patients/{pid}", status_code=303)
 
 
@@ -3428,12 +3429,14 @@ async def insurance_provider_update(request: Request, pid: int):
 
 @app.post("/patients/{patient_id}/edit")
 def patient_edit(request: Request, patient_id: int, first_name: str = Form(""),
+                 middle_name: str = Form(""),
                  last_name: str = Form(""), email: str = Form(""), phone: str = Form(""),
                  dob: str = Form(""), notes: str = Form(""), ghl_contact_id: str = Form("")):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
-    db.update_patient(patient_id, first_name=first_name, last_name=last_name, email=email,
+    db.update_patient(patient_id, first_name=first_name, middle_name=middle_name,
+                      last_name=last_name, email=email,
                       phone=phone, dob=dob, notes=notes, ghl_contact_id=ghl_contact_id)
     request.session["patients_flash"] = {"ok": True, "msg": "Patient details updated."}
     return RedirectResponse(f"/patients/{patient_id}", status_code=303)

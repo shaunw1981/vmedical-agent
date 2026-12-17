@@ -253,6 +253,7 @@ def init_db() -> None:
                 created_at      TEXT NOT NULL,
                 updated_at      TEXT NOT NULL,
                 first_name      TEXT NOT NULL DEFAULT '',
+                middle_name     TEXT,
                 last_name       TEXT NOT NULL DEFAULT '',
                 email           TEXT,
                 phone           TEXT,
@@ -589,6 +590,8 @@ def init_db() -> None:
             conn.execute("ALTER TABLE patients ADD COLUMN headshot_thumb TEXT")
         if patient_cols and "garment_profile" not in patient_cols:
             conn.execute("ALTER TABLE patients ADD COLUMN garment_profile TEXT")
+        if patient_cols and "middle_name" not in patient_cols:
+            conn.execute("ALTER TABLE patients ADD COLUMN middle_name TEXT")
         photo_cols = {row["name"] for row in conn.execute("PRAGMA table_info(patient_photos)")}
         if photo_cols and "source" not in photo_cols:
             # 'capture' (taken in-app) vs 'import' (bulk-imported from the archive)
@@ -1078,7 +1081,7 @@ def count_survey_responses(survey_key: str = "patient_satisfaction") -> int:
 
 
 # --- Local patient directory -------------------------------------------------
-_PATIENT_FIELDS = {"first_name", "last_name", "email", "phone", "dob", "notes",
+_PATIENT_FIELDS = {"first_name", "middle_name", "last_name", "email", "phone", "dob", "notes",
                    "ghl_contact_id", "active", "lightspeed_customer_id",
                    "sex", "health_card", "health_card_authority", "address", "city",
                    "province", "country", "postal_code", "referring_provider",
@@ -1089,15 +1092,16 @@ _PATIENT_FIELDS = {"first_name", "last_name", "email", "phone", "dob", "notes",
 
 def create_patient(first_name: str = "", last_name: str = "", email: str = "",
                    phone: str = "", dob: str = "", notes: str = "",
-                   ghl_contact_id: str = "", created_by: str = "") -> int:
+                   ghl_contact_id: str = "", created_by: str = "",
+                   middle_name: str = "") -> int:
     now = datetime.now().isoformat(timespec="seconds")
     with _connect() as conn:
         cur = conn.execute(
-            "INSERT INTO patients (created_at, updated_at, first_name, last_name, email, "
-            "phone, dob, notes, ghl_contact_id, created_by) VALUES (?,?,?,?,?,?,?,?,?,?)",
-            (now, now, first_name.strip(), last_name.strip(), (email or "").strip(),
-             (phone or "").strip(), (dob or "").strip(), (notes or "").strip(),
-             (ghl_contact_id or "").strip() or None, created_by),
+            "INSERT INTO patients (created_at, updated_at, first_name, middle_name, last_name, "
+            "email, phone, dob, notes, ghl_contact_id, created_by) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            (now, now, first_name.strip(), (middle_name or "").strip(), last_name.strip(),
+             (email or "").strip(), (phone or "").strip(), (dob or "").strip(),
+             (notes or "").strip(), (ghl_contact_id or "").strip() or None, created_by),
         )
         return int(cur.lastrowid)
 
@@ -1192,14 +1196,16 @@ def search_patients(q: str, limit: int = 20, include_inactive: bool = False) -> 
         return []
     clauses, params = [], []
     for t in tokens:
-        like = f"%{t}%"
-        # Each word may match either name part (so a trailing initial lines up
-        # with the first name), the full name in either order, email or phone.
-        clauses.append("(first_name LIKE ? OR last_name LIKE ? "
-                       "OR (first_name || ' ' || last_name) LIKE ? "
-                       "OR (last_name || ' ' || first_name) LIKE ? "
+        pre = f"{t}%"        # a name (or a word in it) that starts with the word
+        mid = f"% {t}%"      # e.g. the 2nd word of a compound name ("Van Dyke")
+        sub = f"%{t}%"       # email / phone may match anywhere
+        # Names match on the start of a word only (so "Wh" won't hit "Ashworth"),
+        # in any order, which lets "Whynacht S" line up last name + first initial.
+        clauses.append("(first_name LIKE ? OR first_name LIKE ? "
+                       "OR middle_name LIKE ? OR middle_name LIKE ? "
+                       "OR last_name LIKE ? OR last_name LIKE ? "
                        "OR email LIKE ? OR phone LIKE ?)")
-        params += [like, like, like, like, like, like]
+        params += [pre, mid, pre, mid, pre, mid, sub, sub]
     where = "(" + " AND ".join(clauses) + ")"
     if not include_inactive:
         where += " AND active = 1"
@@ -1866,10 +1872,10 @@ _MEASUREMENT_FIELDS = [
     "measure_date", "ankle_right", "ankle_left", "calf_right", "calf_left",
     "calf_length", "thigh_right", "thigh_left", "thigh_length", "hip", "shoe_size",
     "model_fitted", "invoice_no", "billed", "total", "copay", "pc",
-    "paid_in_full", "mail_when_in", "mailed_out", "year_max_out",
+    "paid_in_full", "mail_when_in", "year_max_out",
     "from_stock", "to_order", "notes",
 ]
-_MEASUREMENT_BOOLS = {"paid_in_full", "mail_when_in", "mailed_out", "year_max_out",
+_MEASUREMENT_BOOLS = {"paid_in_full", "mail_when_in", "year_max_out",
                       "from_stock", "to_order"}
 
 

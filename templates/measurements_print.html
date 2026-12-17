@@ -64,7 +64,7 @@
         <th rowspan="2">Invoice<br>No.</th><th rowspan="2">Total</th><th rowspan="2">Co-Pay</th><th rowspan="2" title="Professional Courtesy">PC</th>
         <th rowspan="2">From<br>Stock</th><th rowspan="2">To<br>Order</th>
         <th rowspan="2">Paid in<br>Full</th><th rowspan="2">Mail<br>When In</th>
-        <th rowspan="2">Mailed<br>Out</th><th rowspan="2">Year Max<br>Out</th><th rowspan="2">Notes</th>
+        <th rowspan="2">Year Max<br>Out</th><th rowspan="2">Notes</th>
       </tr>
       <tr>
         <th class="grp">Right</th><th class="grp">Left</th><th class="grp">Right</th><th class="grp">Left</th>
@@ -83,7 +83,7 @@
         <td>{{ x.total or x.billed or '' }}</td><td>{{ x.copay or '' }}</td><td>{{ x.pc or '' }}</td>
         <td>{{ '✓' if x.from_stock }}</td><td>{{ '✓' if x.to_order }}</td>
         <td>{{ '✓' if x.paid_in_full }}</td><td>{{ '✓' if x.mail_when_in }}</td>
-        <td>{{ '✓' if x.mailed_out }}</td><td>{{ '✓' if x.year_max_out }}</td>
+        <td>{{ '✓' if x.year_max_out }}</td>
         <td class="n">{{ x.notes or '' }}</td>
       </tr>
       {% endfor %}
