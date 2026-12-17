@@ -43,6 +43,10 @@
         {{ mf_num('Thigh Length', 'thigh_length', m) }}
         {{ mf_num('Hip', 'hip', m) }}
       </div>
+      <div class="mf-suggest">
+        <button type="button" class="btn secondary" id="suggestBtn">💡 Suggest compression size</button>
+        <div id="suggestOut" class="mf-sugg-out muted">Enter ankle &amp; calf (cm) — add thigh/hip for thigh-highs — then tap Suggest.</div>
+      </div>
     </div>
 
     <div class="card mf-card">
@@ -128,6 +132,14 @@
     .mf-check{ display:flex; align-items:center; gap:.55rem; font-weight:600; font-size:.95rem; cursor:pointer; }
     .mf-check input{ width:20px; height:20px; flex:0 0 auto; accent-color:#7D8B6E; }
     .mf-readonly{ background:#eef1ec !important; font-weight:700; color:#5E6B51; }
+    .mf-suggest{ margin-top:.9rem; padding-top:.8rem; border-top:1px dashed var(--line); }
+    .mf-sugg-out{ margin-top:.6rem; font-size:.88rem; }
+    .mf-sugg-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.6rem; }
+    .mf-sc{ background:#f3f8f3; border:1px solid #cfe0d0; border-radius:8px; padding:.5rem .65rem; }
+    .mf-sc b{ display:block; font-size:1.1rem; color:#2f4d34; }
+    .mf-sc .br{ font-size:.78rem; font-weight:700; color:#5E6B51; }
+    .mf-sc .mt-s{ font-size:.72rem; color:var(--muted); }
+    .mf-sc .fl{ font-size:.72rem; color:#8a6d1f; margin-top:.2rem; }
     .mf-toggles{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.9rem; }
     .mf-toggle{ display:flex; align-items:center; gap:.6rem; padding:.7rem .8rem; border:1px solid var(--line);
       border-radius:10px; cursor:pointer; font-weight:600; font-size:.95rem; }
@@ -171,6 +183,36 @@
       if(amt) amt.addEventListener('input', function(){ amt.dataset.touched = '1'; });
       if(cb) cb.addEventListener('change', function(){ cb.dataset.user = '1'; syncBox(); });
       recalc();
+    })();
+
+    // ---- Live compression-size suggestion ----
+    (function(){
+      var btn=document.getElementById('suggestBtn'), out=document.getElementById('suggestOut');
+      if(!btn) return;
+      var fields=["ankle_right","ankle_left","calf_right","calf_left","calf_length",
+                  "thigh_right","thigh_left","thigh_length","hip"];
+      function esc(s){ return (s==null?"":String(s)).replace(/[&<>"]/g,function(c){return {"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c];}); }
+      btn.addEventListener('click', function(){
+        var fd=new FormData();
+        fields.forEach(function(n){ var el=document.querySelector('[name="'+n+'"]'); fd.append(n, el?el.value:""); });
+        out.textContent="Calculating…";
+        fetch("/api/stocking-suggest",{method:"POST",body:fd})
+          .then(function(r){ return r.json(); })
+          .then(function(d){
+            if(!d.recommendations || !d.recommendations.length){ out.textContent = d.note || "Enter an ankle or calf measurement first."; return; }
+            var html='<div class="mf-sugg-cards">';
+            d.recommendations.forEach(function(r){
+              html += '<div class="mf-sc"><span class="br">'+esc(r.brand)+' · '+esc(r.garment)+'</span>'
+                   +  '<b>'+esc(r.size_label)+(r.width?(' · '+esc(r.width)):'')+(r.length?(' · '+esc(r.length)):'')+'</b>'
+                   +  '<span class="mt-s">size set by '+esc((r.driver||'').toLowerCase())+'</span>';
+              (r.flags||[]).forEach(function(f){ html += '<div class="fl">⚠ '+esc(f)+'</div>'; });
+              html += '</div>';
+            });
+            html += '</div><div class="muted" style="font-size:.74rem;margin-top:.45rem">'+esc(d.note)+'</div>';
+            out.innerHTML=html;
+          })
+          .catch(function(){ out.textContent="Couldn't calculate — try again."; });
+      });
     })();
   </script>
 {% endblock %}

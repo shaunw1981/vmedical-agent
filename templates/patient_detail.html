@@ -346,6 +346,23 @@
       </div>
     </div>
 
+    {% if stocking_suggestion and stocking_suggestion.recommendations %}
+    <div class="st-sugg">
+      <div class="st-h">Suggested compression size <span class="muted" style="font-weight:400">· from the latest measurement</span></div>
+      <div class="st-cards">
+        {% for r in stocking_suggestion.recommendations %}
+        <div class="st-card">
+          <div class="st-brand">{{ r.brand }} <span class="muted">· {{ r.garment }}</span></div>
+          <div class="st-size">{{ r.size_label }}{% if r.width %} · {{ r.width }}{% endif %}{% if r.length %} · {{ r.length }}{% endif %}</div>
+          <div class="st-meta muted">size set by {{ r.driver|lower }}</div>
+          {% for f in r.flags %}<div class="st-flag">⚠ {{ f }}</div>{% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="muted" style="font-size:.76rem;margin-top:.5rem">{{ stocking_suggestion.note }}</div>
+    </div>
+    {% endif %}
+
     <details class="mt-profile">
       <summary>Insurance &amp; billing details{% if garment_profile.insurance_co %} — <span class="muted">{{ garment_profile.insurance_co }}</span>{% endif %}</summary>
       {% macro ins_fields(pfx, gp, providers) %}
@@ -608,6 +625,14 @@
     .ph-card.pg-hidden{ display:none; }
 
     /* compression measurements */
+    .st-sugg{ margin:.7rem 0; border:1px solid #cfe0d0; background:#f3f8f3; border-radius:10px; padding:.7rem .8rem; }
+    .st-h{ font-weight:700; color:#3f6b46; font-size:.92rem; margin-bottom:.5rem; }
+    .st-cards{ display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:.6rem; }
+    .st-card{ background:var(--surface,#fff); border:1px solid var(--line); border-radius:8px; padding:.55rem .7rem; }
+    .st-brand{ font-size:.8rem; font-weight:700; color:#5E6B51; }
+    .st-size{ font-size:1.15rem; font-weight:800; color:#2f4d34; margin:.1rem 0; }
+    .st-meta{ font-size:.74rem; }
+    .st-flag{ font-size:.74rem; color:#8a6d1f; margin-top:.25rem; }
     .mt-profile{ margin:.7rem 0; }
     .mt-profile > summary{ cursor:pointer; font-weight:600; color:#5E6B51; font-size:.92rem; }
     .mt-pgrid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.6rem; margin-top:.7rem; }

@@ -49,6 +49,7 @@ import mailer
 import meetings as meetings_svc
 import obsidian
 import photos as photos_svc
+import stockings
 import reminders
 import survey as survey_svc
 import wordpress
@@ -56,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.77.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.78.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2820,6 +2821,7 @@ def patient_detail(request: Request, patient_id: int):
                             "answered": answered, "hidden": total - answered}
             break   # newest first
 
+    _measurements = db.list_patient_measurements(patient_id)
     return templates.TemplateResponse(
         "patient_detail.html",
         _ctx(request, user, patient=patient, label=_patient_label(patient),
@@ -2829,7 +2831,8 @@ def patient_detail(request: Request, patient_id: int):
              photo_count=len(photos_rows),
              photo_procedures_used=db.photo_procedures_in_use(patient_id),
              timeline=timeline, documents=documents,
-             measurements=db.list_patient_measurements(patient_id),
+             measurements=_measurements,
+             stocking_suggestion=(stockings.suggest(_measurements[-1]) if _measurements else None),
              garment_profile=_garment_profile(patient),
              insurance_providers=db.list_insurance_providers(),
              patient_claims=db.list_insurance_claims(patient_id=patient_id),
@@ -3096,6 +3099,20 @@ def patient_measurements_print(request: Request, patient_id: int):
         "request": request, "patient": patient, "label": _patient_label(patient),
         "measurements": db.list_patient_measurements(patient_id),
         "profile": _garment_profile(patient)})
+
+
+@app.post("/api/stocking-suggest")
+async def api_stocking_suggest(request: Request):
+    """Live compression-size suggestion from the measurement form's current
+    values (cm). Returns the stockings.suggest() result as JSON."""
+    user = auth.current_user(request)
+    if not user or not config.can(user["role"], "manage_patients"):
+        return JSONResponse({"error": "unauthorized"}, status_code=401)
+    form = await request.form()
+    fields = ("ankle_right", "ankle_left", "calf_right", "calf_left", "calf_length",
+              "thigh_right", "thigh_left", "thigh_length", "hip")
+    meas = {k: form.get(k) for k in fields}
+    return JSONResponse(stockings.suggest(meas))
 
 
 @app.get("/patients/{patient_id}/measurements/{mid}/edit", response_class=HTMLResponse)
