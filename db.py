@@ -492,6 +492,29 @@ def init_db() -> None:
                 active      INTEGER NOT NULL DEFAULT 1
             );
 
+            -- "Big Ass Calendar" — a full-year wall planner. Each calendar is a
+            -- year; blocks are colour-coded day spans laid on it.
+            CREATE TABLE IF NOT EXISTS calendars (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at  TEXT NOT NULL,
+                updated_at  TEXT NOT NULL,
+                title       TEXT NOT NULL,
+                year        INTEGER NOT NULL,
+                active      INTEGER NOT NULL DEFAULT 1,
+                created_by  TEXT
+            );
+            CREATE TABLE IF NOT EXISTS calendar_blocks (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                calendar_id INTEGER NOT NULL,
+                created_at  TEXT NOT NULL,
+                start_date  TEXT NOT NULL,        -- 'YYYY-MM-DD'
+                end_date    TEXT NOT NULL,        -- 'YYYY-MM-DD' (same as start for 1 day)
+                label       TEXT,
+                color       TEXT NOT NULL DEFAULT '#3b82f6',
+                created_by  TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_calblocks_cal ON calendar_blocks (calendar_id);
+
             -- Document / file attachments on a patient. Files live on disk;
             -- this table records metadata + the local path.
             CREATE TABLE IF NOT EXISTS patient_documents (
@@ -2127,6 +2150,87 @@ def insurance_summary(claims: list[dict]) -> dict:
     return {"count": len(claims), "total": round(total, 2),
             "unpaid_count": len(unpaid), "unpaid_total": round(unpaid_amt, 2),
             "paid_count": len(claims) - len(unpaid)}
+
+
+# --- Big Ass Calendar --------------------------------------------------------
+def list_calendars(include_inactive: bool = False) -> list[dict]:
+    where = "" if include_inactive else "WHERE active = 1"
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            f"SELECT * FROM calendars {where} ORDER BY year DESC, title").fetchall()]
+
+
+def get_calendar(cal_id: int) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM calendars WHERE id = ?", (cal_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def create_calendar(title: str, year: int, created_by: str = "") -> int:
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO calendars (created_at, updated_at, title, year, created_by) "
+            "VALUES (?,?,?,?,?)",
+            (now, now, (title or "").strip() or f"Calendar {year}", int(year), created_by))
+        return int(cur.lastrowid)
+
+
+def rename_calendar(cal_id: int, title: str) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE calendars SET title = ?, updated_at = ? WHERE id = ?",
+                     ((title or "").strip(), datetime.now().isoformat(timespec="seconds"), cal_id))
+
+
+def delete_calendar(cal_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM calendar_blocks WHERE calendar_id = ?", (cal_id,))
+        conn.execute("DELETE FROM calendars WHERE id = ?", (cal_id,))
+
+
+def list_calendar_blocks(cal_id: int) -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM calendar_blocks WHERE calendar_id = ? ORDER BY start_date, id",
+            (cal_id,)).fetchall()]
+
+
+def add_calendar_block(cal_id: int, start_date: str, end_date: str, label: str,
+                       color: str = "#3b82f6", created_by: str = "") -> int:
+    s = (start_date or "").strip()
+    e = (end_date or "").strip() or s
+    if e < s:
+        s, e = e, s
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO calendar_blocks (calendar_id, created_at, start_date, end_date, "
+            "label, color, created_by) VALUES (?,?,?,?,?,?,?)",
+            (cal_id, now, s, e, (label or "").strip(), (color or "#3b82f6").strip(), created_by))
+        return int(cur.lastrowid)
+
+
+def get_calendar_block(block_id: int) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM calendar_blocks WHERE id = ?", (block_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def update_calendar_block(block_id: int, start_date: str, end_date: str,
+                          label: str, color: str) -> None:
+    s = (start_date or "").strip()
+    e = (end_date or "").strip() or s
+    if e < s:
+        s, e = e, s
+    with _connect() as conn:
+        conn.execute("UPDATE calendar_blocks SET start_date = ?, end_date = ?, label = ?, "
+                     "color = ? WHERE id = ?",
+                     (s, e, (label or "").strip(), (color or "#3b82f6").strip(), block_id))
+
+
+def delete_calendar_block(block_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM calendar_blocks WHERE id = ?", (block_id,))
 
 
 # --- Lightspeed X-Series (POS) -----------------------------------------------

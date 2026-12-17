@@ -1,0 +1,193 @@
+{% extends "base.html" %}
+{% block title %}Calendar · Valley Medical{% endblock %}
+{% block nav %}calendar{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Calendar</h1>
+    <div style="display:flex;gap:.5rem;align-items:center;flex-wrap:wrap">
+      {% if calendars %}
+      <select id="calPick" onchange="if(this.value) location.href='/calendar?id='+this.value"
+              style="padding:.5rem .7rem;border:1px solid var(--line);border-radius:8px;background:var(--surface,#fff);color:inherit;font-size:.95rem">
+        {% for c in calendars %}
+        <option value="{{ c.id }}" {{ 'selected' if selected and c.id == selected.id }}>{{ c.title }} · {{ c.year }}</option>
+        {% endfor %}
+      </select>
+      {% endif %}
+      <details class="cal-new">
+        <summary class="btn secondary">+ New calendar</summary>
+        <form method="post" action="/calendar/new" class="cal-new-form">
+          <label><span>Title</span><input type="text" name="title" placeholder="e.g. Clinic 2027" required></label>
+          <label><span>Year</span><input type="number" name="year" value="{{ selected.year if selected else (now_year + 1) }}" min="2000" max="2100" required></label>
+          <button class="btn" type="submit">Create</button>
+        </form>
+      </details>
+    </div>
+  </div>
+
+  {% if flash %}
+  <div class="banner {{ 'ok' if flash.ok }}">{{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  {% if not selected %}
+  <div class="card"><p class="muted" style="margin:0">No calendars yet. Use <b>+ New calendar</b> to create your first full-year planner.</p></div>
+  {% else %}
+
+  <div class="card">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
+      <h2 style="margin:0;font-size:1.2rem;color:#1f6feb">{{ selected.title }} <span class="muted" style="font-weight:400">{{ selected.year }}</span></h2>
+      <div style="display:flex;gap:.5rem;align-items:center">
+        <span class="muted" style="font-size:.8rem">Tap a day to add a block · tap a block to edit</span>
+        <form method="post" action="/calendar/{{ selected.id }}/delete" onsubmit="return confirm('Delete this whole calendar and all its blocks?')" style="display:inline">
+          <button class="linkbtn" type="submit" title="Delete calendar" style="color:var(--muted);font-size:.9rem">🗑</button>
+        </form>
+      </div>
+    </div>
+
+    <div class="bac">
+      <div class="bac-inner">
+        {# header row: day numbers 1..31 #}
+        <div class="bac-row bac-head">
+          <div class="bac-ml"></div>
+          {% for d in range(1, 32) %}<div class="bac-dh">{{ d }}</div>{% endfor %}
+        </div>
+        {% for mo in grid %}
+        <div class="bac-row">
+          <div class="bac-ml">{{ mo.name }}</div>
+          {% for c in mo.cells %}
+          {% if c.date %}
+          <div class="bac-cell{{ ' wknd' if c.weekend }}" data-date="{{ c.date }}">
+            <span class="bac-dnum">{{ c.day }}</span><span class="bac-dow">{{ c.dow }}</span>
+            {% if c.is_start and c.block %}
+            <div class="bac-block" style="width:calc(var(--cell) * {{ c.span }} - 3px);background:{{ c.block.color }}"
+                 data-id="{{ c.block.id }}" data-start="{{ c.block.start_date }}" data-end="{{ c.block.end_date }}"
+                 data-label="{{ c.block.label|e }}" data-color="{{ c.block.color }}"
+                 title="{{ c.block.label }} ({{ c.block.start_date }} → {{ c.block.end_date }})">{{ c.block.label }}</div>
+            {% endif %}
+          </div>
+          {% else %}
+          <div class="bac-cell bac-void"></div>
+          {% endif %}
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+  {% endif %}
+
+  {# ---- Add / edit block modal ---- #}
+  <div class="cal-modal" id="calModal" aria-hidden="true">
+    <div class="cal-box">
+      <div class="cal-box-h"><span id="calModalTitle">Add block</span>
+        <button type="button" class="cal-x" id="calClose">✕</button></div>
+      <form method="post" id="calForm" class="cal-form">
+        <div class="cal-row">
+          <label><span>Start</span><input type="date" name="start_date" id="calStart" required></label>
+          <label><span>End</span><input type="date" name="end_date" id="calEnd"></label>
+        </div>
+        <label class="cal-full"><span>Label</span><input type="text" name="label" id="calLabel" placeholder="e.g. Work trip" maxlength="60"></label>
+        <div class="cal-full"><span class="cal-lbl">Colour</span>
+          <div class="cal-colors" id="calColors">
+            {% for name, hex in colors %}
+            <label class="cal-sw" title="{{ name }}">
+              <input type="radio" name="color" value="{{ hex }}" {{ 'checked' if loop.first }}>
+              <span style="background:{{ hex }}"></span>
+            </label>
+            {% endfor %}
+          </div>
+        </div>
+        <div class="cal-actions">
+          <button class="btn" type="submit" id="calSave">Add block</button>
+          <button class="btn ghost" type="submit" id="calDelete" formmethod="post" style="display:none;color:#b42318">Delete</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <style>
+    :root{ --cell:30px; --mlabel:48px; }
+    .cal-new{ position:relative; display:inline-block; }
+    .cal-new > summary{ list-style:none; cursor:pointer; }
+    .cal-new > summary::-webkit-details-marker{ display:none; }
+    .cal-new-form{ position:absolute; right:0; top:110%; z-index:20; background:var(--surface,#fff); border:1px solid var(--line);
+      border-radius:10px; padding:.8rem; box-shadow:0 8px 30px rgba(0,0,0,.15); display:flex; flex-direction:column; gap:.5rem; width:220px; }
+    .cal-new-form label{ display:flex; flex-direction:column; gap:.2rem; font-size:.8rem; color:var(--muted); }
+    .cal-new-form input{ padding:.45rem .6rem; border:1px solid var(--line); border-radius:7px; background:var(--surface,#fff); color:inherit; }
+
+    .bac{ overflow-x:auto; padding-bottom:.4rem; }
+    .bac-inner{ width:max-content; }
+    .bac-row{ display:grid; grid-template-columns:var(--mlabel) repeat(31, var(--cell)); }
+    .bac-ml{ font-weight:800; font-size:.7rem; color:#1f6feb; display:flex; align-items:center; justify-content:flex-end;
+      padding-right:6px; position:sticky; left:0; background:var(--surface,#fff); z-index:3; }
+    .bac-head .bac-dh{ font-size:.6rem; text-align:center; color:var(--muted); padding:2px 0; }
+    .bac-cell{ position:relative; height:30px; border:1px solid #e7eaf0; border-top:0; border-left:0; box-sizing:border-box; cursor:pointer; }
+    .bac-cell.wknd{ background:#f6f8fb; }
+    .bac-cell.bac-void{ background:#fafbfc; cursor:default; border-color:#eef1f5; }
+    .bac-cell:hover:not(.bac-void){ outline:2px solid #bcd3f5; outline-offset:-2px; }
+    .bac-dnum{ position:absolute; top:1px; left:2px; font-size:.56rem; color:#9aa2b1; pointer-events:none; }
+    .bac-dow{ position:absolute; bottom:0; right:2px; font-size:.5rem; color:#c2c8d2; pointer-events:none; }
+    .bac-block{ position:absolute; left:1px; top:3px; height:22px; border-radius:4px; z-index:2; color:#fff;
+      font-size:.62rem; font-weight:700; line-height:22px; padding:0 4px; white-space:nowrap; overflow:hidden;
+      text-overflow:ellipsis; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); text-shadow:0 1px 1px rgba(0,0,0,.25); }
+
+    .cal-modal{ position:fixed; inset:0; z-index:1000; display:none; align-items:center; justify-content:center; background:rgba(20,22,18,.5); }
+    .cal-modal.open{ display:flex; }
+    .cal-box{ background:var(--surface,#fff); color:inherit; border-radius:14px; width:min(420px,92vw); padding:1rem 1.1rem; box-shadow:0 20px 60px rgba(0,0,0,.35); }
+    .cal-box-h{ display:flex; justify-content:space-between; align-items:center; font-weight:700; color:#5E6B51; margin-bottom:.6rem; }
+    .cal-x{ background:none; border:0; font-size:1.1rem; cursor:pointer; color:var(--muted); }
+    .cal-form label{ display:flex; flex-direction:column; gap:.25rem; font-size:.8rem; color:var(--muted); }
+    .cal-form input[type=date], .cal-form input[type=text]{ padding:.55rem .7rem; border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.95rem; }
+    .cal-row{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem; }
+    .cal-full{ margin-top:.6rem; }
+    .cal-lbl{ font-size:.8rem; color:var(--muted); display:block; margin-bottom:.3rem; }
+    .cal-colors{ display:flex; gap:.4rem; flex-wrap:wrap; }
+    .cal-sw input{ position:absolute; opacity:0; }
+    .cal-sw span{ display:block; width:28px; height:28px; border-radius:50%; cursor:pointer; border:2px solid transparent; box-sizing:border-box; }
+    .cal-sw input:checked + span{ border-color:#111; box-shadow:0 0 0 2px #fff inset; }
+    .cal-actions{ display:flex; justify-content:space-between; gap:.6rem; margin-top:1rem; }
+  </style>
+
+  {% if selected %}
+  <script>
+  (function(){
+    var modal=document.getElementById('calModal'), form=document.getElementById('calForm'),
+        title=document.getElementById('calModalTitle'), save=document.getElementById('calSave'),
+        del=document.getElementById('calDelete'), startI=document.getElementById('calStart'),
+        endI=document.getElementById('calEnd'), labelI=document.getElementById('calLabel');
+    var addAction="/calendar/{{ selected.id }}/blocks";
+    function setColor(hex){
+      var r=form.querySelector('input[name=color][value="'+hex+'"]');
+      if(r){ r.checked=true; } else { var f=form.querySelector('input[name=color]'); if(f) f.checked=true; }
+    }
+    function openAdd(date){
+      title.textContent="Add block"; form.action=addAction; save.textContent="Add block";
+      del.style.display="none"; del.removeAttribute("formaction");
+      startI.value=date||""; endI.value=date||""; labelI.value=""; setColor("#3b82f6");
+      modal.classList.add("open"); modal.setAttribute("aria-hidden","false"); labelI.focus();
+    }
+    function openEdit(b){
+      title.textContent="Edit block"; form.action="/calendar/blocks/"+b.id; save.textContent="Save";
+      del.style.display="inline-block"; del.setAttribute("formaction","/calendar/blocks/"+b.id+"/delete");
+      startI.value=b.start; endI.value=b.end; labelI.value=b.label||""; setColor(b.color);
+      modal.classList.add("open"); modal.setAttribute("aria-hidden","false");
+    }
+    function close(){ modal.classList.remove("open"); modal.setAttribute("aria-hidden","true"); }
+    document.getElementById('calClose').addEventListener('click', close);
+    modal.addEventListener('click', function(e){ if(e.target===modal) close(); });
+    document.addEventListener('keydown', function(e){ if(e.key==='Escape') close(); });
+    del.addEventListener('click', function(e){ if(!confirm('Remove this block?')) e.preventDefault(); });
+
+    document.querySelectorAll('.bac-cell[data-date]').forEach(function(cell){
+      cell.addEventListener('click', function(){ openAdd(cell.getAttribute('data-date')); });
+    });
+    document.querySelectorAll('.bac-block').forEach(function(bar){
+      bar.addEventListener('click', function(e){
+        e.stopPropagation();
+        openEdit({ id:bar.dataset.id, start:bar.dataset.start, end:bar.dataset.end,
+                   label:bar.dataset.label, color:bar.dataset.color });
+      });
+    });
+  })();
+  </script>
+  {% endif %}
+{% endblock %}

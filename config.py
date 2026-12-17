@@ -434,6 +434,7 @@ ROLE_CAPABILITIES = {
         "use_content",
         "manage_knowledge",
         "view_surveys",
+        "use_calendar",
     },
     "spa_manager": {
         "view_messages",
@@ -452,6 +453,7 @@ ROLE_CAPABILITIES = {
         "use_content",
         "manage_knowledge",
         "view_surveys",
+        "use_calendar",
     },
     "team_member": {
         "view_messages",
@@ -466,6 +468,7 @@ ROLE_CAPABILITIES = {
         "manage_meetings",  # team members confirm which client a consult belongs to
         "use_inbox",
         "use_content",
+        "use_calendar",
     },
 }
 

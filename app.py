@@ -56,7 +56,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.75.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.76.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3201,6 +3201,141 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
     db.set_garment_profile(patient_id, json.dumps(data))
     request.session["patients_flash"] = {"ok": True, "msg": "Insurance & billing details saved."}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
+
+
+# --- Big Ass Calendar (full-year wall planner) ------------------------------
+CALENDAR_COLORS = [
+    ("Red", "#e5484d"), ("Orange", "#f76808"), ("Yellow", "#ffc53d"),
+    ("Green", "#46a758"), ("Blue", "#3b82f6"), ("Purple", "#8b5cf6"),
+    ("Pink", "#e93d82"), ("Teal", "#12a594"), ("Grey", "#8b8d98"),
+]
+
+
+def _build_calendar_grid(year: int, blocks: list[dict]) -> list[dict]:
+    """12 month rows × 31 day cells. Each cell knows the block (if any) covering
+    that day, whether it's where the block's label prints, and (for a start cell)
+    how many day-columns the block spans within this month row."""
+    import calendar as _cal
+    months = []
+    dow_letter = ["M", "T", "W", "T", "F", "S", "S"]
+    for m in range(1, 13):
+        ndays = _cal.monthrange(year, m)[1]
+        cells = []
+        for d in range(1, 32):
+            if d <= ndays:
+                date = f"{year}-{m:02d}-{d:02d}"
+                wd = _cal.weekday(year, m, d)       # 0=Mon .. 6=Sun
+                cover = None
+                for b in blocks:
+                    if b["start_date"] <= date <= b["end_date"]:
+                        cover = b
+                        break
+                is_start = bool(cover and (cover["start_date"] == date or d == 1))
+                span = 1
+                if is_start:
+                    # last day of this block within this month row
+                    if cover["end_date"][:7] == f"{year}-{m:02d}":
+                        end_day = int(cover["end_date"][8:10])
+                    else:
+                        end_day = ndays
+                    span = max(1, end_day - d + 1)
+                cells.append({"day": d, "date": date, "block": cover, "is_start": is_start,
+                              "span": span, "dow": dow_letter[wd], "weekend": wd >= 5})
+            else:
+                cells.append({"day": d, "date": None, "block": None, "is_start": False,
+                              "span": 1, "dow": "", "weekend": False})
+        months.append({"num": m, "name": _cal.month_abbr[m].upper(), "cells": cells})
+    return months
+
+
+@app.get("/calendar", response_class=HTMLResponse)
+def calendar_view(request: Request, id: int = 0):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    cals = db.list_calendars()
+    selected = db.get_calendar(id) if id else (cals[0] if cals else None)
+    grid, blocks = None, []
+    if selected:
+        blocks = db.list_calendar_blocks(selected["id"])
+        grid = _build_calendar_grid(int(selected["year"]), blocks)
+    return templates.TemplateResponse(
+        "calendar.html",
+        _ctx(request, user, calendars=cals, selected=selected, grid=grid, blocks=blocks,
+             colors=CALENDAR_COLORS, now_year=datetime.now().year,
+             flash=request.session.pop("calendar_flash", None)),
+    )
+
+
+@app.post("/calendar/new")
+def calendar_new(request: Request, title: str = Form(""), year: str = Form("")):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    try:
+        yr = int((year or "").strip())
+    except ValueError:
+        yr = datetime.now().year
+    if yr < 2000 or yr > 2100:
+        yr = datetime.now().year
+    cid = db.create_calendar(title, yr, created_by=user["email"])
+    request.session["calendar_flash"] = {"ok": True, "msg": "Calendar created."}
+    return RedirectResponse(f"/calendar?id={cid}", status_code=303)
+
+
+@app.post("/calendar/{cid:int}/delete")
+def calendar_delete(request: Request, cid: int):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    db.delete_calendar(cid)
+    request.session["calendar_flash"] = {"ok": True, "msg": "Calendar deleted."}
+    return RedirectResponse("/calendar", status_code=303)
+
+
+@app.post("/calendar/{cid:int}/blocks")
+def calendar_block_add(request: Request, cid: int, start_date: str = Form(""),
+                       end_date: str = Form(""), label: str = Form(""),
+                       color: str = Form("#3b82f6")):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    if not db.get_calendar(cid):
+        return JSONResponse({"error": "unknown calendar"}, status_code=404)
+    if not start_date.strip():
+        request.session["calendar_flash"] = {"ok": False, "msg": "Pick a start date for the block."}
+        return RedirectResponse(f"/calendar?id={cid}", status_code=303)
+    db.add_calendar_block(cid, start_date, end_date, label, color, created_by=user["email"])
+    request.session["calendar_flash"] = {"ok": True, "msg": "Block added."}
+    return RedirectResponse(f"/calendar?id={cid}", status_code=303)
+
+
+@app.post("/calendar/blocks/{bid:int}")
+def calendar_block_update(request: Request, bid: int, start_date: str = Form(""),
+                          end_date: str = Form(""), label: str = Form(""),
+                          color: str = Form("#3b82f6")):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    blk = db.get_calendar_block(bid)
+    if not blk:
+        return JSONResponse({"error": "unknown block"}, status_code=404)
+    db.update_calendar_block(bid, start_date, end_date, label, color)
+    request.session["calendar_flash"] = {"ok": True, "msg": "Block updated."}
+    return RedirectResponse(f"/calendar?id={blk['calendar_id']}", status_code=303)
+
+
+@app.post("/calendar/blocks/{bid:int}/delete")
+def calendar_block_delete(request: Request, bid: int):
+    user, resp = _guard(request, "use_calendar")
+    if resp:
+        return resp
+    blk = db.get_calendar_block(bid)
+    cid = blk["calendar_id"] if blk else 0
+    if blk:
+        db.delete_calendar_block(bid)
+        request.session["calendar_flash"] = {"ok": True, "msg": "Block removed."}
+    return RedirectResponse(f"/calendar?id={cid}", status_code=303)
 
 
 # --- Insurance PAF claims register ------------------------------------------
