@@ -52,6 +52,24 @@
       <div class="cap-step-label">3 · Line up &amp; capture</div>
 
       <div id="camStage">
+        <!-- Primary actions sit above the preview so the button is easy to reach -->
+        <div class="cap-actions" id="liveActions">
+          <button type="button" class="btn cap-shutter" id="captureBtn" disabled>● Capture</button>
+        </div>
+        <div class="cap-actions" id="reviewActions" hidden>
+          <button type="button" class="btn ghost" id="retakeBtn">Retake</button>
+          <button type="button" class="btn cap-save" id="saveBtn">Save &amp; next</button>
+        </div>
+
+        <!-- Big zoom control (shown once the camera is live) -->
+        <div class="cap-zoom" id="zoomWrap" hidden>
+          <span class="cap-zoom-label">Zoom</span>
+          <button type="button" id="zoomOut" title="Zoom out" aria-label="Zoom out">−</button>
+          <input type="range" id="zoomRange" min="1" max="4" step="0.1" value="1" aria-label="Zoom">
+          <button type="button" id="zoomIn" title="Zoom in" aria-label="Zoom in">+</button>
+          <span id="zoomVal" class="cap-zval">1.0×</span>
+        </div>
+
         <div id="camWrap">
           <video id="video" playsinline muted></video>
           <img id="guideOverlay" class="overlay" alt="">
@@ -64,18 +82,8 @@
           <label class="cap-ov"><input type="checkbox" id="showGhost" checked> Last photo (ghost)</label>
           <label class="cap-slider">Overlay
             <input type="range" id="overlayOpacity" min="0" max="80" value="45"></label>
-          <label class="cap-slider" id="zoomWrap" hidden>Zoom
-            <input type="range" id="zoomRange" min="1" max="4" step="0.1" value="1">
-            <span id="zoomVal" class="cap-zval">1.0×</span></label>
+          <label class="cap-ov"><input type="checkbox" id="saveToDevice" checked> Save copy to this device</label>
           <button type="button" class="btn ghost cap-flip" id="flipBtn" title="Switch camera">⟳ Flip</button>
-        </div>
-
-        <div class="cap-actions" id="liveActions">
-          <button type="button" class="btn cap-shutter" id="captureBtn" disabled>● Capture</button>
-        </div>
-        <div class="cap-actions" id="reviewActions" hidden>
-          <button type="button" class="btn ghost" id="retakeBtn">Retake</button>
-          <button type="button" class="btn cap-save" id="saveBtn">Save &amp; next</button>
         </div>
 
         <div id="statusMsg" class="cap-status"></div>
@@ -111,7 +119,20 @@
     .cap-chip button{ background:#fff; border:0; border-radius:50%; width:22px; height:22px; cursor:pointer; color:#4e5944; }
     #camWrap{ position:relative; width:100%; max-width:380px; margin:0 auto; aspect-ratio:3/4; background:#111; border-radius:14px; overflow:hidden; }
     #video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform-origin:center center; transition:transform .08s linear; }
-    .cap-zval{ min-width:2.6em; text-align:right; font-variant-numeric:tabular-nums; }
+    /* big, easy-to-grab zoom control */
+    .cap-zoom{ display:flex; align-items:center; gap:.55rem; max-width:380px; margin:.2rem auto .7rem; }
+    .cap-zoom-label{ font-size:.8rem; font-weight:700; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+    .cap-zoom button{ flex:0 0 auto; width:44px; height:44px; border-radius:50%; border:1px solid var(--line);
+      background:var(--surface,#fff); color:inherit; font-size:1.5rem; line-height:1; cursor:pointer;
+      display:flex; align-items:center; justify-content:center; }
+    .cap-zoom button:active{ background:#eef0e9; }
+    .cap-zoom input[type=range]{ flex:1; min-width:0; height:44px; -webkit-appearance:none; appearance:none; background:transparent; cursor:pointer; }
+    .cap-zoom input[type=range]::-webkit-slider-runnable-track{ height:10px; border-radius:5px; background:var(--line,#cfd3c7); }
+    .cap-zoom input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; appearance:none; width:34px; height:34px;
+      margin-top:-12px; border-radius:50%; background:var(--brand,#7c8a73); border:2px solid #fff; box-shadow:0 1px 4px rgba(0,0,0,.35); }
+    .cap-zoom input[type=range]::-moz-range-track{ height:10px; border-radius:5px; background:var(--line,#cfd3c7); }
+    .cap-zoom input[type=range]::-moz-range-thumb{ width:34px; height:34px; border:2px solid #fff; border-radius:50%; background:var(--brand,#7c8a73); }
+    .cap-zval{ min-width:3.4em; text-align:center; font-size:1.05rem; font-weight:700; font-variant-numeric:tabular-nums; }
     #previewCanvas{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#111; }
     .overlay{ position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; opacity:.45; }
     #ghostOverlay{ object-fit:cover; }
@@ -272,6 +293,15 @@
       }
     }
     zoomRange.addEventListener("input", applyZoom);
+    function nudgeZoom(dir){
+      var min = parseFloat(zoomRange.min) || 1, max = parseFloat(zoomRange.max) || 4;
+      var inc = Math.max(0.1, (max - min) / 8);
+      var z = Math.min(max, Math.max(min, (parseFloat(zoomRange.value) || min) + dir * inc));
+      zoomRange.value = Math.round(z * 10) / 10;
+      applyZoom();
+    }
+    $("zoomOut").addEventListener("click", function(){ nudgeZoom(-1); });
+    $("zoomIn").addEventListener("click", function(){ nudgeZoom(1); });
     function fallback(){ $("camStage").hidden = true; $("camFallback").hidden = false; }
     $("flipBtn").addEventListener("click", function(){ state.facing = (state.facing === "environment") ? "user" : "environment"; startCamera(); });
 
@@ -305,7 +335,36 @@
       reviewActions.hidden = true; liveActions.hidden = false; statusMsg.textContent = "";
     });
 
-    saveBtn.addEventListener("click", function(){ if(state.blob) upload(state.blob); });
+    saveBtn.addEventListener("click", function(){
+      if(!state.blob) return;
+      saveCopyToDevice(state.blob);   // within this click gesture (needed for the share sheet)
+      upload(state.blob);
+    });
+
+    // ---- Save a copy to the phone/tablet taking the photo ----
+    function pad(n){ return (n < 10 ? "0" : "") + n; }
+    function saveCopyToDevice(blob){
+      var box = $("saveToDevice");
+      if(!box || !box.checked) return;
+      var posOpt = posSel.options[posSel.selectedIndex];
+      var posName = (posOpt ? posOpt.text : "photo").replace(/^📷\s*/, "");
+      var d = new Date();
+      var stamp = d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate()) + "-" + pad(d.getHours()) + pad(d.getMinutes());
+      var name = ("VM " + (state.patientLabel || "patient") + " " + posName + " " + stamp)
+                   .replace(/[^\w \-]+/g, "").replace(/\s+/g, "-").slice(0, 80) + ".jpg";
+      try {
+        var file = new File([blob], name, { type: "image/jpeg" });
+        if(navigator.canShare && navigator.canShare({ files: [file] })){
+          navigator.share({ files: [file], title: name }).catch(function(){});
+          return;
+        }
+      } catch(e){ /* fall through to download */ }
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement("a");
+      a.href = url; a.download = name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(function(){ URL.revokeObjectURL(url); }, 5000);
+    }
 
     // ---- File-input fallback ----
     var fc = $("fileCapture");

@@ -62,7 +62,7 @@
       <label><span>Date</span><input type="date" name="claim_date" value="{{ today }}"></label>
       <label><span>Reference #</span><input type="text" name="claim_ref"></label>
       <label><span>Status</span>
-        <select name="status"><option>Unpaid</option><option>Paid</option></select></label>
+        <select name="status"><option>Unpaid</option><option>Partial</option><option>Paid</option></select></label>
       <label class="ins-chk"><input type="checkbox" name="submitted" value="1"> Submitted</label>
       <label class="ins-wide"><span>Notes</span><input type="text" name="notes"></label>
       <div class="ins-wide"><button class="btn" type="submit">Add claim</button></div>
@@ -79,6 +79,7 @@
     <select name="status" onchange="this.form.submit()">
       <option value="">All statuses</option>
       <option value="Unpaid" {{ 'selected' if f_status=='Unpaid' }}>Unpaid</option>
+      <option value="Partial" {{ 'selected' if f_status=='Partial' }}>Partial</option>
       <option value="Paid" {{ 'selected' if f_status=='Paid' }}>Paid</option>
     </select>
     <select name="provider" onchange="this.form.submit()">
@@ -103,7 +104,7 @@
       </tr></thead>
       <tbody>
       {% for c in claims %}
-      <tr class="{{ 'paid' if c.status=='Paid' else 'unpaid' }}{{ ' overdue' if c.overdue }}">
+      <tr class="{{ 'paid' if c.status=='Paid' else ('partial' if c.status=='Partial' else 'unpaid') }}{{ ' overdue' if c.overdue }}">
         <td class="nowrap">
           {{ c.claim_date or '—' }}
           {% if c.overdue %}<span class="od-badge" title="Unpaid for {{ (c.days_out // 7) }} weeks">⚠ {{ (c.days_out // 7) }} wks</span>
@@ -118,8 +119,9 @@
         <td class="nowrap">{{ '$%.2f'|format(c.amount) if c.amount is not none else '—' }}</td>
         <td class="ctr"><input type="checkbox" form="cf-{{ c.id }}" name="submitted" value="1" {{ 'checked' if c.submitted }}></td>
         <td>
-          <select form="cf-{{ c.id }}" name="status" class="st {{ 'is-paid' if c.status=='Paid' }}">
+          <select form="cf-{{ c.id }}" name="status" class="st {{ 'is-paid' if c.status=='Paid' }}{{ 'is-partial' if c.status=='Partial' }}">
             <option {{ 'selected' if c.status=='Unpaid' }}>Unpaid</option>
+            <option {{ 'selected' if c.status=='Partial' }}>Partial</option>
             <option {{ 'selected' if c.status=='Paid' }}>Paid</option>
           </select>
         </td>
@@ -186,11 +188,13 @@
       text-transform:uppercase; letter-spacing:.03em; position:sticky; top:0; }
     .ins-table td{ padding:.35rem .5rem; border-top:1px solid #eef1ea; vertical-align:middle; }
     .ins-table tr.unpaid td{ background:#fffdf5; }
+    .ins-table tr.partial td{ background:#f1f6ff; }
     .ins-table .nowrap{ white-space:nowrap; } .ins-table .ctr{ text-align:center; }
     .ins-table .prov{ display:inline-block; background:#eef1ec; border-radius:6px; padding:.1rem .4rem; font-weight:700; font-size:.78rem; }
     .ins-table input, .ins-table select{ border:1px solid var(--line); border-radius:7px; padding:.3rem .35rem; font-size:.84rem; background:var(--surface,#fff); color:inherit; }
     .ins-table .dt{ width:130px; } .ins-table .ref{ width:100px; } .ins-table .note{ width:180px; } .ins-table .pm{ width:130px; }
     .ins-table select.st.is-paid{ color:#166534; font-weight:700; }
+    .ins-table select.st.is-partial{ color:#1d4ed8; font-weight:700; }
     .btn.sm{ padding:.3rem .6rem; font-size:.8rem; }
     .linkbtn{ background:none; border:none; cursor:pointer; font-size:1rem; }
     .banner{ border:1px solid; border-radius:10px; padding:.6rem .9rem; margin-bottom:1rem; }

@@ -412,7 +412,7 @@ def init_db() -> None:
                 amount         REAL,
                 claim_date     TEXT,               -- 'YYYY-MM-DD'
                 submitted      INTEGER NOT NULL DEFAULT 0,   -- submission progress
-                status         TEXT NOT NULL DEFAULT 'Unpaid',  -- 'Unpaid'|'Paid'
+                status         TEXT NOT NULL DEFAULT 'Unpaid',  -- 'Unpaid'|'Partial'|'Paid'
                 direct_deposit_date TEXT,
                 cheque_date    TEXT,
                 claim_ref      TEXT,               -- insurer reference number
