@@ -56,7 +56,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.74.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.75.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2636,7 +2636,8 @@ _PATIENT_UPDATED_WINDOWS = {"7": 7, "30": 30, "90": 90, "365": 365}
 
 
 @app.get("/patients", response_class=HTMLResponse)
-def patients_list(request: Request, q: str = "", updated: str = "", sort: str = ""):
+def patients_list(request: Request, q: str = "", last: str = "", first: str = "",
+                  updated: str = "", sort: str = ""):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
@@ -2647,8 +2648,13 @@ def patients_list(request: Request, q: str = "", updated: str = "", sort: str = 
     # Sort newest-first when asked, or whenever a "last updated" window is active;
     # otherwise keep A–Z by (last, first) name.
     order = "recent" if (sort == "recent" or cutoff) else "name"
-    if q.strip():
-        results = db.search_patients(q, limit=500)
+    searching = bool(last.strip() or first.strip() or q.strip())
+    if searching:
+        # Separate last/first boxes take priority; q stays as a fallback.
+        if last.strip() or first.strip():
+            results = db.search_patients_split(last, first, limit=500)
+        else:
+            results = db.search_patients(q, limit=500)
         if cutoff:
             results = [r for r in results if (r.get("updated_at") or "") >= cutoff]
         if order == "recent":
@@ -2657,7 +2663,8 @@ def patients_list(request: Request, q: str = "", updated: str = "", sort: str = 
         results = db.list_patients(limit=500, updated_since=cutoff, order=order)
     return templates.TemplateResponse(
         "patients_list.html",
-        _ctx(request, user, patients=results, q=q, updated=updated, sort=order, shown=len(results),
+        _ctx(request, user, patients=results, q=q, last=last, first=first,
+             updated=updated, sort=order, shown=len(results), searching=searching,
              total=db.count_patients(), ghl_enabled=config.ghl_contacts_enabled(),
              flash=request.session.pop("patients_flash", None)),
     )

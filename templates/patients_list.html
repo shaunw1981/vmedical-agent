@@ -16,8 +16,10 @@
 
   <div class="card">
     <form method="get" action="/patients" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
-      <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, or phone…"
-             style="flex:1;min-width:220px;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px">
+      <input type="text" name="last" value="{{ last }}" placeholder="Last name…"
+             style="flex:1;min-width:150px;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px">
+      <input type="text" name="first" value="{{ first }}" placeholder="First name…"
+             style="flex:1;min-width:150px;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px">
       <label class="pt-filter">Last updated
         <select name="updated" onchange="this.form.submit()">
           <option value="" {{ 'selected' if not updated }}>Any time</option>
@@ -28,7 +30,7 @@
         </select>
       </label>
       <button class="btn" type="submit">Search</button>
-      {% if q or updated %}<a class="btn ghost" href="/patients">Clear</a>{% endif %}
+      {% if last or first or q or updated %}<a class="btn ghost" href="/patients">Clear</a>{% endif %}
     </form>
   </div>
 
@@ -53,11 +55,13 @@
   <div class="card">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
       <h2 style="font-size:1.05rem;margin:0;color:#5E6B51">
-        {{ 'Search results' if q else 'All patients' }}
+        {{ 'Search results' if searching else 'All patients' }}
         {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
           {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
         <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
       {% set _qs = ('&q=' ~ (q|urlencode)) if q else '' %}{% set _us = ('&updated=' ~ updated) if updated else '' %}
+      {% set _ls = ('&last=' ~ (last|urlencode)) if last else '' %}{% set _fs = ('&first=' ~ (first|urlencode)) if first else '' %}
+      {% set _qs = _qs ~ _ls ~ _fs %}
       <div class="pt-sort" role="group" aria-label="Sort patients">
         <span class="muted" style="font-size:.78rem">Sort:</span>
         <a class="pt-sortbtn {{ 'on' if sort != 'recent' }}" href="/patients?sort=name{{ _qs }}{{ _us }}">Name</a>

@@ -1218,6 +1218,34 @@ def search_patients(q: str, limit: int = 20, include_inactive: bool = False) -> 
         return [dict(r) for r in rows]
 
 
+def search_patients_split(last: str = "", first: str = "", limit: int = 20,
+                          include_inactive: bool = False) -> list[dict]:
+    """Search with the last name and first name given separately. Each matches
+    the start of a name (or of a word within it); the first-name box also
+    matches a middle name. Whichever box is filled is required (AND)."""
+    last, first = (last or "").strip(), (first or "").strip()
+    if not last and not first:
+        return []
+    clauses, params = [], []
+    if last:
+        clauses.append("(last_name LIKE ? OR last_name LIKE ?)")
+        params += [f"{last}%", f"% {last}%"]
+    if first:
+        clauses.append("(first_name LIKE ? OR first_name LIKE ? "
+                       "OR middle_name LIKE ? OR middle_name LIKE ?)")
+        params += [f"{first}%", f"% {first}%", f"{first}%", f"% {first}%"]
+    where = "(" + " AND ".join(clauses) + ")"
+    if not include_inactive:
+        where += " AND active = 1"
+    params.append(limit)
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT * FROM patients WHERE {where} ORDER BY last_name, first_name LIMIT ?",
+            tuple(params),
+        ).fetchall()
+        return [dict(r) for r in rows]
+
+
 def list_patients(limit: int = 500, include_inactive: bool = False,
                   updated_since: Optional[str] = None, order: str = "name") -> list[dict]:
     """List patients. Optionally keep only those updated on/after updated_since
