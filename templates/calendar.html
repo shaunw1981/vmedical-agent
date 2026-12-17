@@ -57,16 +57,19 @@
           {% if c.date %}
           <div class="bac-cell{{ ' wknd' if c.weekend }}" data-date="{{ c.date }}">
             <span class="bac-dnum">{{ c.day }}</span><span class="bac-dow">{{ c.dow }}</span>
-            {% if c.is_start and c.block %}
-            <div class="bac-block" style="width:calc(var(--cell) * {{ c.span }} - 3px);background:{{ c.block.color }}"
-                 data-id="{{ c.block.id }}" data-start="{{ c.block.start_date }}" data-end="{{ c.block.end_date }}"
-                 data-label="{{ c.block.label|e }}" data-color="{{ c.block.color }}"
-                 title="{{ c.block.label }} ({{ c.block.start_date }} → {{ c.block.end_date }})">{{ c.block.label }}</div>
-            {% endif %}
           </div>
           {% else %}
           <div class="bac-cell bac-void"></div>
           {% endif %}
+          {% endfor %}
+          {# blocks overlay the row, positioned as a % of the day area so they stay aligned at any width #}
+          {% for c in mo.cells if c.is_start and c.block %}
+          <div class="bac-block"
+               style="left:calc(var(--mlabel) + (100% - var(--mlabel)) * {{ (c.day - 1) / 31 }} + 1px);
+                      width:calc((100% - var(--mlabel)) * {{ c.span / 31 }} - 3px);background:{{ c.block.color }}"
+               data-id="{{ c.block.id }}" data-start="{{ c.block.start_date }}" data-end="{{ c.block.end_date }}"
+               data-label="{{ c.block.label|e }}" data-color="{{ c.block.color }}"
+               title="{{ c.block.label }} ({{ c.block.start_date }} → {{ c.block.end_date }})">{{ c.block.label }}</div>
           {% endfor %}
         </div>
         {% endfor %}
@@ -115,19 +118,21 @@
     .cal-new-form input{ padding:.45rem .6rem; border:1px solid var(--line); border-radius:7px; background:var(--surface,#fff); color:inherit; }
 
     .bac{ overflow-x:auto; padding-bottom:.4rem; }
-    .bac-inner{ width:max-content; }
-    .bac-row{ display:grid; grid-template-columns:var(--mlabel) repeat(31, var(--cell)); }
-    .bac-ml{ font-weight:800; font-size:.7rem; color:#1f6feb; display:flex; align-items:center; justify-content:flex-end;
+    /* Fills the card on big screens (day columns are 1fr); on small screens it
+       holds a minimum cell size and the container scrolls sideways. */
+    .bac-inner{ width:100%; min-width:calc(var(--mlabel) + 31 * var(--cell)); }
+    .bac-row{ display:grid; grid-template-columns:var(--mlabel) repeat(31, minmax(var(--cell), 1fr)); position:relative; }
+    .bac-ml{ font-weight:800; font-size:.72rem; color:#1f6feb; display:flex; align-items:center; justify-content:flex-end;
       padding-right:6px; position:sticky; left:0; background:var(--surface,#fff); z-index:3; }
     .bac-head .bac-dh{ font-size:.6rem; text-align:center; color:var(--muted); padding:2px 0; }
-    .bac-cell{ position:relative; height:30px; border:1px solid #e7eaf0; border-top:0; border-left:0; box-sizing:border-box; cursor:pointer; }
+    .bac-cell{ position:relative; height:32px; border:1px solid #e7eaf0; border-top:0; border-left:0; box-sizing:border-box; cursor:pointer; }
     .bac-cell.wknd{ background:#f6f8fb; }
     .bac-cell.bac-void{ background:#fafbfc; cursor:default; border-color:#eef1f5; }
     .bac-cell:hover:not(.bac-void){ outline:2px solid #bcd3f5; outline-offset:-2px; }
-    .bac-dnum{ position:absolute; top:1px; left:2px; font-size:.56rem; color:#9aa2b1; pointer-events:none; }
-    .bac-dow{ position:absolute; bottom:0; right:2px; font-size:.5rem; color:#c2c8d2; pointer-events:none; }
-    .bac-block{ position:absolute; left:1px; top:3px; height:22px; border-radius:4px; z-index:2; color:#fff;
-      font-size:.62rem; font-weight:700; line-height:22px; padding:0 4px; white-space:nowrap; overflow:hidden;
+    .bac-dnum{ position:absolute; top:1px; left:3px; font-size:.58rem; color:#9aa2b1; pointer-events:none; }
+    .bac-dow{ position:absolute; bottom:0; right:3px; font-size:.5rem; color:#c2c8d2; pointer-events:none; }
+    .bac-block{ position:absolute; top:4px; height:24px; border-radius:4px; z-index:2; color:#fff; box-sizing:border-box;
+      font-size:.66rem; font-weight:700; line-height:24px; padding:0 5px; white-space:nowrap; overflow:hidden;
       text-overflow:ellipsis; cursor:pointer; box-shadow:0 1px 2px rgba(0,0,0,.2); text-shadow:0 1px 1px rgba(0,0,0,.25); }
 
     .cal-modal{ position:fixed; inset:0; z-index:1000; display:none; align-items:center; justify-content:center; background:rgba(20,22,18,.5); }
