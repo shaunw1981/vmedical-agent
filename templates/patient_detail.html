@@ -446,6 +446,8 @@
       <p class="muted" style="margin:.8rem 0 0">No photos yet.{% if can_photos %} Tap “Add photos” to start a baseline set.{% endif %}</p>
     {% else %}
       <p class="muted" style="margin:.2rem 0 .5rem;font-size:.82rem">Each row is a visit — scan an angle down the column to see progress over time.</p>
+      <label class="pg-even"><input type="checkbox" id="evenLight"> Even lighting
+        <span class="muted" style="font-weight:400">— normalize white balance &amp; exposure so visits compare fairly (originals are kept unchanged)</span></label>
       {% if photo_procedures_used %}
       <div class="pg-filter" id="pgFilter">
         <span class="muted" style="font-size:.78rem">Procedure:</span>
@@ -582,6 +584,7 @@
     .pg-chip{ font-size:.78rem; border:1px solid var(--line); background:var(--surface,#fff); color:inherit;
       border-radius:999px; padding:.22rem .7rem; cursor:pointer; }
     .pg-chip.on{ background:var(--brand,#7c8a73); color:#fff; border-color:var(--brand,#7c8a73); }
+    .pg-even{ display:inline-flex; align-items:center; gap:.4rem; font-size:.82rem; margin:0 0 .6rem; cursor:pointer; }
     .ph-card.pg-hidden{ display:none; }
 
     /* compression measurements */
@@ -662,12 +665,15 @@
         cap=document.getElementById('lbCap'), cnt=document.getElementById('lbCount'),
         dl=document.getElementById('lbDl'), cur=0;
 
+    function lbURL(it){ return window.__pgEven ? it.full.replace('/photos/file/','/photos/norm/') : it.full; }
     function show(i){
       cur=(i+items.length)%items.length; var it=items[cur];
-      img.src=it.full; img.alt=it.pos+' · '+it.date;
+      img.src=lbURL(it); img.alt=it.pos+' · '+it.date;
       cap.textContent=it.pos+' · '+it.date; cnt.textContent='('+(cur+1)+' / '+items.length+')';
       dl.href=it.orig;
     }
+    // Let the "Even lighting" toggle re-render the open image.
+    window.__pgLbRefresh = function(){ if(lb.classList.contains('open')) show(cur); };
     function open(i){ show(i); lb.classList.add('open'); lb.setAttribute('aria-hidden','false'); }
     function close(){ lb.classList.remove('open'); lb.setAttribute('aria-hidden','true'); img.src=''; }
 
@@ -682,6 +688,22 @@
       if(e.key==='Escape') close();
       else if(e.key==='ArrowLeft') show(cur-1);
       else if(e.key==='ArrowRight') show(cur+1);
+    });
+  })();
+
+  // ---- Even-lighting toggle (swaps grid thumbs + lightbox to normalized) ----
+  (function(){
+    var box = document.getElementById('evenLight');
+    if(!box) return;
+    var imgs = Array.prototype.slice.call(document.querySelectorAll('.ph-card img'));
+    box.addEventListener('change', function(){
+      window.__pgEven = box.checked;
+      imgs.forEach(function(im){
+        var s = im.getAttribute('src') || '';
+        im.src = box.checked ? s.replace('/photos/thumb/', '/photos/normthumb/')
+                             : s.replace('/photos/normthumb/', '/photos/thumb/');
+      });
+      if(window.__pgLbRefresh) window.__pgLbRefresh();
     });
   })();
 

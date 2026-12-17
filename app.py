@@ -25,6 +25,7 @@ from fastapi.responses import (
     JSONResponse,
     PlainTextResponse,
     RedirectResponse,
+    Response,
 )
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -55,7 +56,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.68.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.69.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3586,6 +3587,37 @@ def photos_thumb(request: Request, photo_id: int):
     except Exception:  # noqa: BLE001
         pass
     return _photo_file_response(rel)
+
+
+def _photo_norm_response(rel_path: str):
+    """Serve a stored image with lighting evened out (computed on the fly)."""
+    data = photos_svc.even_lighting_bytes(rel_path) if rel_path else None
+    if data is None:
+        return _photo_file_response(rel_path)   # fall back to the untouched image
+    return Response(content=data, media_type="image/jpeg",
+                    headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.get("/photos/norm/{photo_id}")
+def photos_norm(request: Request, photo_id: int):
+    user, resp = _guard(request, "manage_photos")
+    if resp:
+        return resp
+    ph = db.get_patient_photo(photo_id)
+    if not ph:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return _photo_norm_response(ph["std_path"])
+
+
+@app.get("/photos/normthumb/{photo_id}")
+def photos_normthumb(request: Request, photo_id: int):
+    user, resp = _guard(request, "manage_photos")
+    if resp:
+        return resp
+    ph = db.get_patient_photo(photo_id)
+    if not ph:
+        return JSONResponse({"error": "not found"}, status_code=404)
+    return _photo_norm_response(ph["thumb_path"] or ph["std_path"])
 
 
 @app.get("/photos/orig/{photo_id}")

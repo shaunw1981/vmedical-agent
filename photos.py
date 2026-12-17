@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Optional
 
-from PIL import Image, ImageChops, ImageFile, ImageOps, ImageStat
+from PIL import Image, ImageChops, ImageEnhance, ImageFile, ImageOps, ImageStat
 
 # Tolerate images that are slightly truncated (a few bytes missing off the end,
 # common in older/partially-copied archives) instead of refusing them outright.
@@ -177,6 +177,61 @@ def std_hash(image_bytes: bytes, position: dict) -> str:
     aspect_h = int(position.get("aspect_h") or 4)
     _img, std = _standardize(image_bytes, aspect_w, aspect_h)
     return _std_sha(std)
+
+
+# --- "Even lighting" normalization (non-destructive; computed on demand) -----
+# Makes a series of shots comparable by giving them a consistent white balance
+# and exposure, without touching the stored originals. It is deliberately gentle
+# and clamped so it cannot swing colour/brightness far enough to invent or hide
+# clinical detail — it evens out room-lighting differences, nothing more.
+
+def _even_lighting(img: "Image.Image") -> "Image.Image":
+    img = img.convert("RGB")
+    # 1) Gray-world white balance: nudge each channel's mean toward the overall
+    #    grey, clamped so a strong cast is softened but never over-corrected.
+    r_m, g_m, b_m = ImageStat.Stat(img).mean
+    grey = (r_m + g_m + b_m) / 3.0 or 1.0
+
+    def _scale(mean: float) -> float:
+        if mean <= 1:
+            return 1.0
+        return max(0.75, min(1.35, grey / mean))
+
+    sr, sg, sb = _scale(r_m), _scale(g_m), _scale(b_m)
+    rr, gg, bb = img.split()
+    rr = rr.point(lambda v, s=sr: min(255, int(v * s)))
+    gg = gg.point(lambda v, s=sg: min(255, int(v * s)))
+    bb = bb.point(lambda v, s=sb: min(255, int(v * s)))
+    img = Image.merge("RGB", (rr, gg, bb))
+
+    # 2) Exposure: pull the overall brightness toward a common target, clamped.
+    #    (We deliberately avoid autocontrast/equalize here — those remap each
+    #    image by its own min/max, which makes the result depend on the shot's
+    #    content and defeats the goal of a consistent look across visits.)
+    lum = ImageStat.Stat(img.convert("L")).mean[0]
+    if lum > 1:
+        f = max(0.78, min(1.35, 140.0 / lum))
+        img = ImageEnhance.Brightness(img).enhance(f)
+    return img
+
+
+def even_lighting_bytes(rel_path: str, quality: int = 90) -> Optional[bytes]:
+    """Return JPEG bytes of the stored image at rel_path with lighting evened out,
+    or None if the file is missing/unreadable. The stored file is never changed."""
+    if not rel_path:
+        return None
+    try:
+        path = abs_path(rel_path)
+        if not path.exists():
+            return None
+        img = Image.open(path)
+        img = ImageOps.exif_transpose(img)
+        out = _even_lighting(img)
+        buf = io.BytesIO()
+        out.save(buf, "JPEG", quality=quality)
+        return buf.getvalue()
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def rebuild_thumb(src_rel: str, thumb_rel: str, aspect_w: int = 3, aspect_h: int = 4) -> bool:
