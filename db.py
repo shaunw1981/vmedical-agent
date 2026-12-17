@@ -1195,11 +1195,22 @@ def search_patients(q: str, limit: int = 20, include_inactive: bool = False) -> 
         return [dict(r) for r in rows]
 
 
-def list_patients(limit: int = 500, include_inactive: bool = False) -> list[dict]:
-    where = "" if include_inactive else "WHERE active = 1"
+def list_patients(limit: int = 500, include_inactive: bool = False,
+                  updated_since: Optional[str] = None, order: str = "name") -> list[dict]:
+    """List patients. Optionally keep only those updated on/after updated_since
+    (an ISO timestamp), and order by 'name' (last, first) or 'recent'
+    (most-recently-updated first)."""
+    clauses = [] if include_inactive else ["active = 1"]
+    params: list = []
+    if updated_since:
+        clauses.append("updated_at >= ?")
+        params.append(updated_since)
+    where = ("WHERE " + " AND ".join(clauses)) if clauses else ""
+    order_sql = "updated_at DESC, id DESC" if order == "recent" else "last_name, first_name"
+    params.append(limit)
     with _connect() as conn:
         rows = conn.execute(
-            f"SELECT * FROM patients {where} ORDER BY last_name, first_name LIMIT ?", (limit,)
+            f"SELECT * FROM patients {where} ORDER BY {order_sql} LIMIT ?", tuple(params)
         ).fetchall()
         return [dict(r) for r in rows]
 

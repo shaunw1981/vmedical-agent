@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.65.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.66.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2631,16 +2631,32 @@ def _patient_label(p: dict) -> str:
 
 
 # --- Patient directory -------------------------------------------------------
+_PATIENT_UPDATED_WINDOWS = {"7": 7, "30": 30, "90": 90, "365": 365}
+
+
 @app.get("/patients", response_class=HTMLResponse)
-def patients_list(request: Request, q: str = ""):
+def patients_list(request: Request, q: str = "", updated: str = ""):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
-    results = db.search_patients(q) if q.strip() else db.list_patients(limit=500)
+    days = _PATIENT_UPDATED_WINDOWS.get(updated)
+    cutoff = None
+    if days:
+        cutoff = (datetime.now() - timedelta(days=days)).isoformat(timespec="seconds")
+    # A "last updated" window sorts newest-first; otherwise we keep A–Z by name.
+    order = "recent" if cutoff else "name"
+    if q.strip():
+        results = db.search_patients(q, limit=500)
+        if cutoff:
+            results = [r for r in results if (r.get("updated_at") or "") >= cutoff]
+        if order == "recent":
+            results.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
+    else:
+        results = db.list_patients(limit=500, updated_since=cutoff, order=order)
     return templates.TemplateResponse(
         "patients_list.html",
-        _ctx(request, user, patients=results, q=q, total=db.count_patients(),
-             ghl_enabled=config.ghl_contacts_enabled(),
+        _ctx(request, user, patients=results, q=q, updated=updated, shown=len(results),
+             total=db.count_patients(), ghl_enabled=config.ghl_contacts_enabled(),
              flash=request.session.pop("patients_flash", None)),
     )
 

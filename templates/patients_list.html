@@ -15,11 +15,20 @@
   {% endif %}
 
   <div class="card">
-    <form method="get" action="/patients" style="display:flex;gap:.5rem;flex-wrap:wrap">
+    <form method="get" action="/patients" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
       <input type="text" name="q" value="{{ q }}" placeholder="Search name, email, or phone…"
              style="flex:1;min-width:220px;padding:.6rem .8rem;border:1px solid var(--line);border-radius:8px">
+      <label class="pt-filter">Last updated
+        <select name="updated" onchange="this.form.submit()">
+          <option value="" {{ 'selected' if not updated }}>Any time</option>
+          <option value="7" {{ 'selected' if updated == '7' }}>Last 7 days</option>
+          <option value="30" {{ 'selected' if updated == '30' }}>Last 30 days</option>
+          <option value="90" {{ 'selected' if updated == '90' }}>Last 90 days</option>
+          <option value="365" {{ 'selected' if updated == '365' }}>Last year</option>
+        </select>
+      </label>
       <button class="btn" type="submit">Search</button>
-      {% if q %}<a class="btn ghost" href="/patients">Clear</a>{% endif %}
+      {% if q or updated %}<a class="btn ghost" href="/patients">Clear</a>{% endif %}
     </form>
   </div>
 
@@ -42,7 +51,10 @@
 
   <div class="card">
     <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">
-      {{ 'Search results' if q else 'All patients' }}</h2>
+      {{ 'Search results' if q else 'All patients' }}
+      {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
+        {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
+      <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
     {% if patients %}
     <div class="pt-list">
       {% for p in patients %}
@@ -57,6 +69,7 @@
           <div class="pt-sub muted">{{ p.email or '' }}{% if p.email and p.phone %} · {% endif %}{{ p.phone or '' }}</div>
         </div>
         {% if p.ghl_contact_id %}<span class="badge" title="Linked to GoHighLevel">GHL</span>{% endif %}
+        {% if p.updated_at %}<span class="pt-updated muted" title="Last updated">{{ p.updated_at[:10] }}</span>{% endif %}
       </a>
       {% endfor %}
     </div>
@@ -81,5 +94,9 @@
     .pt-avatar-img{ object-fit:cover; }
     .pt-name{ font-weight:600; }
     .pt-sub{ font-size:.82rem; }
+    .pt-updated{ font-size:.78rem; flex:0 0 auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .pt-filter{ display:flex; align-items:center; gap:.4rem; font-size:.82rem; color:var(--muted); white-space:nowrap; }
+    .pt-filter select{ padding:.5rem .6rem; border:1px solid var(--line); border-radius:8px;
+      background:var(--surface,#fff); color:inherit; font-size:.9rem; }
   </style>
 {% endblock %}
