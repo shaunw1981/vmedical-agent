@@ -64,6 +64,9 @@
           <label class="cap-ov"><input type="checkbox" id="showGhost" checked> Last photo (ghost)</label>
           <label class="cap-slider">Overlay
             <input type="range" id="overlayOpacity" min="0" max="80" value="45"></label>
+          <label class="cap-slider" id="zoomWrap" hidden>Zoom
+            <input type="range" id="zoomRange" min="1" max="4" step="0.1" value="1">
+            <span id="zoomVal" class="cap-zval">1.0×</span></label>
           <button type="button" class="btn ghost cap-flip" id="flipBtn" title="Switch camera">⟳ Flip</button>
         </div>
 
@@ -107,7 +110,8 @@
     .cap-chip{ display:inline-flex; align-items:center; gap:.6rem; background:#e9ecdf; color:#4e5944; border-radius:999px; padding:.4rem .5rem .4rem .9rem; font-weight:600; }
     .cap-chip button{ background:#fff; border:0; border-radius:50%; width:22px; height:22px; cursor:pointer; color:#4e5944; }
     #camWrap{ position:relative; width:100%; max-width:380px; margin:0 auto; aspect-ratio:3/4; background:#111; border-radius:14px; overflow:hidden; }
-    #video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; }
+    #video{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; transform-origin:center center; transition:transform .08s linear; }
+    .cap-zval{ min-width:2.6em; text-align:right; font-variant-numeric:tabular-nums; }
     #previewCanvas{ position:absolute; inset:0; width:100%; height:100%; object-fit:cover; background:#111; }
     .overlay{ position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; opacity:.45; }
     #ghostOverlay{ object-fit:cover; }
@@ -133,7 +137,8 @@
   <script>
   (function(){
     var preset = {{ preset_patient|tojson }};
-    var state = { patientId: null, patientLabel: null, stream: null, facing: "environment", blob: null };
+    var state = { patientId: null, patientLabel: null, stream: null, facing: "environment", blob: null,
+                  zoom: 1, zoomNative: false, track: null };
 
     var $ = function(id){ return document.getElementById(id); };
     var search = $("patientSearch"), results = $("patientResults");
@@ -225,10 +230,48 @@
       if(!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia){ return fallback(); }
       stopCamera();
       navigator.mediaDevices.getUserMedia({ video:{ facingMode: state.facing }, audio:false })
-        .then(function(s){ state.stream = s; video.srcObject = s; video.play(); updateCaptureEnabled(); })
+        .then(function(s){ state.stream = s; video.srcObject = s; video.play(); initZoom(s); updateCaptureEnabled(); })
         .catch(function(){ fallback(); });
     }
     function stopCamera(){ if(state.stream){ state.stream.getTracks().forEach(function(tk){ tk.stop(); }); state.stream = null; } }
+
+    // ---- Zoom (native camera zoom when supported, else digital) ----
+    var zoomWrap = $("zoomWrap"), zoomRange = $("zoomRange"), zoomVal = $("zoomVal");
+    function initZoom(stream){
+      state.track = stream.getVideoTracks()[0] || null;
+      var caps = (state.track && state.track.getCapabilities) ? state.track.getCapabilities() : {};
+      if(caps && caps.zoom && caps.zoom.max > caps.zoom.min){
+        // Real optical/digital camera zoom — the video frames themselves zoom,
+        // so the captured photo reflects it with no extra crop.
+        state.zoomNative = true;
+        zoomRange.min = caps.zoom.min; zoomRange.max = caps.zoom.max;
+        zoomRange.step = caps.zoom.step || 0.1;
+        var cur = 1;
+        try { cur = state.track.getSettings().zoom || caps.zoom.min || 1; } catch(e){}
+        zoomRange.value = cur;
+      } else {
+        // Digital zoom: scale the preview and match it with a centre-crop on capture.
+        state.zoomNative = false;
+        zoomRange.min = 1; zoomRange.max = 4; zoomRange.step = 0.1; zoomRange.value = 1;
+      }
+      zoomWrap.hidden = false;
+      applyZoom();
+    }
+    function applyZoom(){
+      var z = parseFloat(zoomRange.value) || 1;
+      state.zoom = z;
+      zoomVal.textContent = z.toFixed(1) + "×";
+      if(state.zoomNative && state.track){
+        state.track.applyConstraints({ advanced: [{ zoom: z }] }).catch(function(){
+          // If the camera refuses the constraint, drop to digital zoom.
+          state.zoomNative = false; zoomRange.min = 1; zoomRange.max = 4; applyZoom();
+        });
+        video.style.transform = "";           // native zoom handles the preview
+      } else {
+        video.style.transform = z > 1 ? "scale(" + z + ")" : "";
+      }
+    }
+    zoomRange.addEventListener("input", applyZoom);
     function fallback(){ $("camStage").hidden = true; $("camFallback").hidden = false; }
     $("flipBtn").addEventListener("click", function(){ state.facing = (state.facing === "environment") ? "user" : "environment"; startCamera(); });
 
@@ -241,6 +284,13 @@
       var sx, sy, sW, sH;
       if(vAspect > boxAspect){ sH = vH; sW = Math.round(vH * boxAspect); sx = Math.round((vW - sW)/2); sy = 0; }
       else { sW = vW; sH = Math.round(vW / boxAspect); sx = 0; sy = Math.round((vH - sH)/2); }
+      // Digital zoom: take a centred sub-region so the saved photo matches the
+      // zoomed preview. (Native camera zoom already zooms the frame — skip it.)
+      if(!state.zoomNative && state.zoom > 1){
+        var zW = sW / state.zoom, zH = sH / state.zoom;
+        sx = Math.round(sx + (sW - zW)/2); sy = Math.round(sy + (sH - zH)/2);
+        sW = Math.round(zW); sH = Math.round(zH);
+      }
       var scale = Math.min(1, 1600 / Math.max(sW, sH));
       canvas.width = Math.round(sW * scale); canvas.height = Math.round(sH * scale);
       canvas.getContext("2d").drawImage(video, sx, sy, sW, sH, 0, 0, canvas.width, canvas.height);
