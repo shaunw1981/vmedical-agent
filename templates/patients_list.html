@@ -50,11 +50,19 @@
   </div>
 
   <div class="card">
-    <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">
-      {{ 'Search results' if q else 'All patients' }}
-      {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
-        {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
-      <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
+      <h2 style="font-size:1.05rem;margin:0;color:#5E6B51">
+        {{ 'Search results' if q else 'All patients' }}
+        {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
+          {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
+        <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
+      {% set _qs = ('&q=' ~ (q|urlencode)) if q else '' %}{% set _us = ('&updated=' ~ updated) if updated else '' %}
+      <div class="pt-sort" role="group" aria-label="Sort patients">
+        <span class="muted" style="font-size:.78rem">Sort:</span>
+        <a class="pt-sortbtn {{ 'on' if sort != 'recent' }}" href="/patients?sort=name{{ _qs }}{{ _us }}">Name</a>
+        <a class="pt-sortbtn {{ 'on' if sort == 'recent' }}" href="/patients?sort=recent{{ _qs }}{{ _us }}">Recently updated</a>
+      </div>
+    </div>
     {% if patients %}
     <div class="pt-list">
       {% for p in patients %}
@@ -96,6 +104,10 @@
     .pt-name{ font-weight:600; }
     .pt-sub{ font-size:.82rem; }
     .pt-updated{ font-size:.78rem; flex:0 0 auto; white-space:nowrap; font-variant-numeric:tabular-nums; }
+    .pt-sort{ display:flex; align-items:center; gap:.35rem; flex-wrap:wrap; }
+    .pt-sortbtn{ font-size:.82rem; text-decoration:none; color:inherit; border:1px solid var(--line);
+      border-radius:999px; padding:.28rem .75rem; background:var(--surface,#fff); white-space:nowrap; }
+    .pt-sortbtn.on{ background:var(--brand,#7c8a73); color:#fff; border-color:var(--brand,#7c8a73); }
     .pt-filter{ display:flex; align-items:center; gap:.4rem; font-size:.82rem; color:var(--muted); white-space:nowrap; }
     .pt-filter select{ padding:.5rem .6rem; border:1px solid var(--line); border-radius:8px;
       background:var(--surface,#fff); color:inherit; font-size:.9rem; }
