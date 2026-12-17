@@ -1177,20 +1177,37 @@ def find_patient_by_name(first_name: str, last_name: str) -> Optional[dict]:
 
 
 def search_patients(q: str, limit: int = 20, include_inactive: bool = False) -> list[dict]:
-    """Search local patients by name / email / phone."""
+    """Search local patients by name / email / phone.
+
+    The query is split into words and every word must match somewhere, so
+    "Whynacht S" finds last name "Whynacht" + first name starting "S" (i.e.
+    Shaun Whynacht), in either order, and "last, first" works too. A single
+    word keeps the old behaviour (a substring of a name, email or phone)."""
+    import re as _re
     q = (q or "").strip()
     if not q:
         return []
-    like = f"%{q}%"
-    where = ("(first_name LIKE ? OR last_name LIKE ? OR (first_name || ' ' || last_name) LIKE ? "
-             "OR email LIKE ? OR phone LIKE ?)")
-    params: tuple = (like, like, like, like, like)
+    tokens = [t for t in _re.split(r"[\s,]+", q) if t][:6]   # cap pathological input
+    if not tokens:
+        return []
+    clauses, params = [], []
+    for t in tokens:
+        like = f"%{t}%"
+        # Each word may match either name part (so a trailing initial lines up
+        # with the first name), the full name in either order, email or phone.
+        clauses.append("(first_name LIKE ? OR last_name LIKE ? "
+                       "OR (first_name || ' ' || last_name) LIKE ? "
+                       "OR (last_name || ' ' || first_name) LIKE ? "
+                       "OR email LIKE ? OR phone LIKE ?)")
+        params += [like, like, like, like, like, like]
+    where = "(" + " AND ".join(clauses) + ")"
     if not include_inactive:
         where += " AND active = 1"
+    params.append(limit)
     with _connect() as conn:
         rows = conn.execute(
             f"SELECT * FROM patients WHERE {where} ORDER BY last_name, first_name LIMIT ?",
-            (*params, limit),
+            tuple(params),
         ).fetchall()
         return [dict(r) for r in rows]
 
