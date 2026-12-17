@@ -56,7 +56,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.71.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.72.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3045,9 +3045,11 @@ def patient_delete_headshot(request: Request, patient_id: int):
 
 
 # --- Compression-garment measurements (the SMF form) ------------------------
-GARMENT_FIELDS = ["insurance_co", "policy_no", "group_no", "pairs_covered",
-                  "deductible", "consecutive_year", "calendar_year", "direct_billing",
-                  "dnd", "rcmp", "va", "sales_rep"]
+_GARMENT_BASE = ["insurance_co", "policy_no", "group_no", "pairs_covered",
+                 "deductible", "consecutive_year", "calendar_year", "direct_billing",
+                 "dnd", "rcmp", "va", "sales_rep"]
+# Same fields again for an optional second insurer (prefixed s2_), plus a notes box.
+GARMENT_FIELDS = _GARMENT_BASE + ["s2_" + f for f in _GARMENT_BASE] + ["insurance_notes"]
 
 
 def _garment_profile(patient: dict) -> dict:
@@ -3184,8 +3186,9 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
     import json
     form = await request.form()
     data = {k: (form.get(k) or "").strip() for k in GARMENT_FIELDS}
-    if data.get("insurance_co") == "__other__":
-        data["insurance_co"] = (form.get("insurance_co_other") or "").strip()
+    for pfx in ("", "s2_"):
+        if data.get(pfx + "insurance_co") == "__other__":
+            data[pfx + "insurance_co"] = (form.get(pfx + "insurance_co_other") or "").strip()
     db.set_garment_profile(patient_id, json.dumps(data))
     request.session["patients_flash"] = {"ok": True, "msg": "Insurance & billing details saved."}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)

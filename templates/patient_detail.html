@@ -347,28 +347,47 @@
 
     <details class="mt-profile">
       <summary>Insurance &amp; billing details{% if garment_profile.insurance_co %} — <span class="muted">{{ garment_profile.insurance_co }}</span>{% endif %}</summary>
-      <form method="post" action="/patients/{{ patient.id }}/garment-profile" class="mt-pgrid">
-        {% set gp = garment_profile %}
+      {% macro ins_fields(pfx, gp, providers) %}
         <label class="mt-pfield"><span>Insurance Co / Provider</span>
-          <select name="insurance_co" id="gp_insurance_co"
-                  onchange="document.getElementById('gp_insurance_co_other').style.display = this.value==='__other__' ? '' : 'none'">
+          <select name="{{ pfx }}insurance_co" id="gp_{{ pfx }}insurance_co"
+                  onchange="document.getElementById('gp_{{ pfx }}insurance_co_other').style.display = this.value==='__other__' ? '' : 'none'">
             <option value="">— select —</option>
-            {% for p in insurance_providers %}
-            <option value="{{ p.code }}" {{ 'selected' if gp.get('insurance_co') == p.code }}>{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>
+            {% for p in providers %}
+            <option value="{{ p.code }}" {{ 'selected' if gp.get(pfx ~ 'insurance_co') == p.code }}>{{ p.code }}{% if p.label %} — {{ p.label }}{% endif %}</option>
             {% endfor %}
-            {% if gp.get('insurance_co') and gp.get('insurance_co') not in insurance_providers|map(attribute='code')|list %}
-            <option value="{{ gp.get('insurance_co') }}" selected>{{ gp.get('insurance_co') }}</option>
+            {% if gp.get(pfx ~ 'insurance_co') and gp.get(pfx ~ 'insurance_co') not in providers|map(attribute='code')|list %}
+            <option value="{{ gp.get(pfx ~ 'insurance_co') }}" selected>{{ gp.get(pfx ~ 'insurance_co') }}</option>
             {% endif %}
             <option value="__other__">Other — type it in</option>
           </select>
-          <input type="text" name="insurance_co_other" id="gp_insurance_co_other"
+          <input type="text" name="{{ pfx }}insurance_co_other" id="gp_{{ pfx }}insurance_co_other"
                  placeholder="Provider name" style="display:none;margin-top:.3rem"></label>
         {% for key, lbl in [('policy_no','Policy #'),('group_no','Group #'),
             ('pairs_covered','# Pairs covered'),('deductible','Deductible %'),('consecutive_year','Consecutive Year'),
             ('calendar_year','Calendar Year'),('direct_billing','Direct Billing'),('dnd','DND'),('rcmp','RCMP'),
             ('va','VA'),('sales_rep','Sales Rep')] %}
-        <label class="mt-pfield"><span>{{ lbl }}</span><input type="text" name="{{ key }}" value="{{ gp.get(key) or '' }}"></label>
+        <label class="mt-pfield"><span>{{ lbl }}</span><input type="text" name="{{ pfx }}{{ key }}" value="{{ gp.get(pfx ~ key) or '' }}"></label>
         {% endfor %}
+      {% endmacro %}
+      <form method="post" action="/patients/{{ patient.id }}/garment-profile" class="mt-pgrid">
+        {% set gp = garment_profile %}
+        {% set has_second = gp.get('s2_insurance_co') or gp.get('s2_policy_no') or gp.get('s2_group_no') %}
+        {{ ins_fields('', gp, insurance_providers) }}
+
+        <div id="secondIns" style="display:{{ 'contents' if has_second else 'none' }}">
+          <div class="ins2-head" style="grid-column:1/-1">Second insurance</div>
+          {{ ins_fields('s2_', gp, insurance_providers) }}
+        </div>
+        <div style="grid-column:1/-1">
+          <button type="button" class="btn ghost" id="addSecondIns"
+                  style="display:{{ 'none' if has_second else 'inline-block' }}"
+                  onclick="document.getElementById('secondIns').style.display='contents'; this.style.display='none';">
+            + Add Second Insurance</button>
+        </div>
+
+        <label class="mt-pfield" style="grid-column:1/-1"><span>Notes</span>
+          <textarea name="insurance_notes" rows="3" placeholder="Anything to remember about this patient's coverage…">{{ gp.get('insurance_notes') or '' }}</textarea></label>
+
         <div style="grid-column:1/-1;margin-top:.3rem"><button class="btn secondary" type="submit">Save details</button></div>
       </form>
     </details>
@@ -593,8 +612,10 @@
     .mt-pgrid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.6rem; margin-top:.7rem; }
     .mt-pfield{ display:flex; flex-direction:column; gap:.25rem; }
     .mt-pfield > span{ font-size:.78rem; font-weight:600; color:var(--muted); }
-    .mt-pfield input, .mt-pfield select{ width:100%; box-sizing:border-box; padding:.5rem .6rem; border:1px solid var(--line);
+    .mt-pfield input, .mt-pfield select, .mt-pfield textarea{ width:100%; box-sizing:border-box; padding:.5rem .6rem; border:1px solid var(--line);
       border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.92rem; }
+    .mt-pfield textarea{ resize:vertical; min-height:3.2rem; font-family:inherit; }
+    .ins2-head{ font-size:.82rem; font-weight:700; color:#5E6B51; border-top:1px dashed var(--line); padding-top:.6rem; margin-top:.2rem; }
     .pc-claims{ margin:.6rem 0; border:1px solid var(--line); border-radius:10px; padding:.5rem .7rem; }
     .pc-claims-h{ font-weight:700; color:#5E6B51; font-size:.9rem; display:flex; justify-content:space-between; align-items:center; gap:.6rem; margin-bottom:.3rem; }
     .pc-claim{ display:flex; gap:.7rem; align-items:center; padding:.3rem 0; border-top:1px solid #f0f2ed; font-size:.86rem; flex-wrap:wrap; }
