@@ -759,6 +759,24 @@ def set_user_active(email: str, active: bool) -> None:
         )
 
 
+def rename_user(old_email: str, new_email: str) -> None:
+    """Change a user's email, keeping their id, role, password and active flag.
+    Raises if there's no user with old_email, or if new_email is already taken
+    by another account (resolve that collision before renaming)."""
+    old_email, new_email = old_email.strip().lower(), new_email.strip().lower()
+    if not new_email:
+        raise ValueError("new email is empty")
+    if old_email == new_email:
+        return
+    with _connect() as conn:
+        if conn.execute("SELECT 1 FROM users WHERE email = ?", (new_email,)).fetchone():
+            raise ValueError(f"a user with email {new_email} already exists")
+        cur = conn.execute("UPDATE users SET email = ? WHERE email = ?",
+                           (new_email, old_email))
+        if cur.rowcount == 0:
+            raise ValueError(f"no user with email {old_email}")
+
+
 # --- Clients (keyed by phone number) ----------------------------------------
 def get_or_create_client(phone: str, name: Optional[str] = None) -> dict:
     phone = (phone or "unknown").strip()
