@@ -62,10 +62,11 @@
         {% if p.headshot_thumb %}
           <img class="pt-avatar pt-avatar-img" src="/patients/{{ p.id }}/headshot?v={{ p.updated_at }}" alt="" loading="lazy">
         {% else %}
-          <div class="pt-avatar">{{ (p.first_name or p.last_name or '?')[0]|upper }}</div>
+          <div class="pt-avatar">{{ (p.last_name or p.first_name or '?')[0]|upper }}</div>
         {% endif %}
         <div class="pt-main">
-          <div class="pt-name">{{ (p.first_name ~ ' ' ~ p.last_name)|trim or ('Patient #' ~ p.id) }}</div>
+          {% set _ln = (p.last_name or '')|trim %}{% set _fn = (p.first_name or '')|trim %}
+          <div class="pt-name">{{ (_ln ~ ', ' ~ _fn) if (_ln and _fn) else (_ln or _fn or ('Patient #' ~ p.id)) }}</div>
           <div class="pt-sub muted">{{ p.email or '' }}{% if p.email and p.phone %} · {% endif %}{{ p.phone or '' }}</div>
         </div>
         {% if p.ghl_contact_id %}<span class="badge" title="Linked to GoHighLevel">GHL</span>{% endif %}
