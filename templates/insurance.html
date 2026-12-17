@@ -110,7 +110,14 @@
           {% if c.overdue %}<span class="od-badge" title="Unpaid for {{ (c.days_out // 7) }} weeks">⚠ {{ (c.days_out // 7) }} wks</span>
           {% elif c.days_out is not none and c.status != 'Paid' %}<span class="age">{{ (c.days_out // 7) }}w</span>{% endif %}
         </td>
-        <td><span class="prov">{{ c.provider or '—' }}</span></td>
+        <td>
+          <select form="cf-{{ c.id }}" name="provider" class="prov-sel {{ 'prov-empty' if not c.provider }}">
+            <option value="" {{ 'selected' if not c.provider }}>—</option>
+            {% for p in providers %}<option value="{{ p.code }}" {{ 'selected' if c.provider==p.code }}>{{ p.code }}</option>{% endfor %}
+            {% if c.provider and c.provider not in providers|map(attribute='code')|list %}
+            <option value="{{ c.provider }}" selected>{{ c.provider }}</option>{% endif %}
+          </select>
+        </td>
         <td>
           {% if c.patient_id %}<a href="/patients/{{ c.patient_id }}">{{ c.patient_name or '—' }}</a>
           {% else %}{{ c.patient_name or '—' }}{% endif %}
@@ -191,6 +198,8 @@
     .ins-table tr.partial td{ background:#f1f6ff; }
     .ins-table .nowrap{ white-space:nowrap; } .ins-table .ctr{ text-align:center; }
     .ins-table .prov{ display:inline-block; background:#eef1ec; border-radius:6px; padding:.1rem .4rem; font-weight:700; font-size:.78rem; }
+    .ins-table select.prov-sel{ font-weight:700; font-size:.8rem; width:92px; }
+    .ins-table select.prov-sel.prov-empty{ border-color:#c99; background:#fff5f5; color:#8a2c20; }
     .ins-table input, .ins-table select{ border:1px solid var(--line); border-radius:7px; padding:.3rem .35rem; font-size:.84rem; background:var(--surface,#fff); color:inherit; }
     .ins-table .dt{ width:130px; } .ins-table .ref{ width:100px; } .ins-table .note{ width:180px; } .ins-table .pm{ width:130px; }
     .ins-table select.st.is-paid{ color:#166534; font-weight:700; }

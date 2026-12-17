@@ -55,7 +55,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.67.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.68.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3295,9 +3295,13 @@ async def insurance_update(request: Request, cid: int):
     if not db.get_insurance_claim(cid):
         return JSONResponse({"error": "unknown claim"}, status_code=404)
     form = await request.form()
-    fields = {k: form.get(k) for k in ("provider", "amount", "claim_date", "status",
-                                       "direct_deposit_date", "cheque_date", "claim_ref",
-                                       "notes", "patient_name", "primary_member")}
+    # Only update the fields this form actually submitted — otherwise a row that
+    # omits an input (e.g. the table has no amount/patient_name box) would blank
+    # that column. 'submitted' is special: an unchecked checkbox is absent, which
+    # means 0, so we always include it.
+    editable = ("provider", "amount", "claim_date", "status", "direct_deposit_date",
+                "cheque_date", "claim_ref", "notes", "patient_name", "primary_member")
+    fields = {k: form.get(k) for k in editable if k in form}
     fields["submitted"] = form.get("submitted")
     db.update_insurance_claim(cid, **fields)
     request.session["insurance_flash"] = {"ok": True, "msg": "Claim updated."}
