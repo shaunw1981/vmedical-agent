@@ -20,6 +20,7 @@ unmatched and shown on the Insurance/POS "unmatched sales" screen for a manual
 link — it never auto-merges on a guess.
 """
 import sys
+from typing import Optional
 
 import config
 import db
@@ -46,9 +47,24 @@ def match_patient(c: dict):
     return None, ""
 
 
-def sync_customers(backfill: bool, limit: int = 0) -> dict:
+def _usable_customer(c: dict) -> bool:
+    """Enough identity to be worth a patient record (skip blank/anonymous
+    walk-in customers)."""
+    name = (c.get("first_name") or "").strip() or (c.get("last_name") or "").strip()
+    if (c.get("email") or "").strip():
+        return True
+    if not name:
+        return False
+    # Skip obvious placeholder customers.
+    low = ((c.get("first_name") or "") + " " + (c.get("last_name") or "")).strip().lower()
+    return low not in ("walk in", "walk-in", "walkin", "cash", "cash sale", "customer")
+
+
+def sync_customers(backfill: bool, limit: int = 0, create_missing: Optional[bool] = None) -> dict:
+    if create_missing is None:
+        create_missing = config.LIGHTSPEED_AUTO_CREATE_PATIENTS
     cursor = "" if backfill else db.get_sync_cursor("customers")
-    stats = {"seen": 0, "matched": 0, "linked": 0, "unmatched": 0}
+    stats = {"seen": 0, "matched": 0, "linked": 0, "created": 0, "unmatched": 0}
     last_version = cursor
     for c in lightspeed.iter_customers(after=cursor):
         stats["seen"] += 1
@@ -59,6 +75,13 @@ def sync_customers(backfill: bool, limit: int = 0) -> dict:
             if not (p.get("lightspeed_customer_id") or "").strip():
                 db.set_patient_lightspeed(p["id"], c["id"])
                 stats["linked"] += 1
+        elif create_missing and _usable_customer(c):
+            # New/unmatched Lightspeed customer → create the patient and link it.
+            pid = db.create_patient(c.get("first_name", ""), c.get("last_name", ""),
+                                    email=c.get("email", ""), phone=c.get("phone", ""),
+                                    created_by="lightspeed")
+            db.set_patient_lightspeed(pid, c["id"])
+            stats["created"] += 1
         else:
             stats["unmatched"] += 1
         if c.get("version") is not None:
@@ -125,8 +148,10 @@ def run_sync(backfill: bool = False, limit: int = 0) -> dict:
     dashboard's 'Sync now' button and the scheduled job can both call it."""
     db.init_db()
     cust = sync_customers(backfill, limit)
+    relinked = db.relink_unmatched_sales()   # attach old sales to just-created patients
     sales = sync_sales(backfill, limit)
-    return {"customers": cust, "sales": sales, "total_sales": db.count_lightspeed_sales()}
+    return {"customers": cust, "sales": sales, "relinked": relinked,
+            "total_sales": db.count_lightspeed_sales()}
 
 
 def main(argv: list) -> int:
@@ -162,7 +187,11 @@ def main(argv: list) -> int:
           + (f" (limit {limit})" if limit else "") + "…")
     cust = sync_customers(backfill, limit)
     print(f"Customers: seen {cust['seen']}, matched {cust['matched']} "
-          f"(newly linked {cust['linked']}), unmatched {cust['unmatched']}")
+          f"(newly linked {cust['linked']}), created {cust.get('created', 0)}, "
+          f"unmatched {cust['unmatched']}")
+    relinked = db.relink_unmatched_sales()
+    if relinked:
+        print(f"Re-linked {relinked} previously-unmatched sale(s) to patients.")
     sales = sync_sales(backfill, limit)
     print(f"Sales: seen {sales['seen']}, stored {sales['stored']}, "
           f"matched to a patient {sales['matched']}, unmatched {sales['unmatched']}")

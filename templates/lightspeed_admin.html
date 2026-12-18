@@ -50,7 +50,8 @@ LIGHTSPEED_CLIENT_SECRET=...</pre>
       <p style="margin:.2rem 0;color:#991b1b">⚠️ Last sync failed: {{ sync_job.error }}</p>
     {% elif sync_job and sync_job.result %}
       <p class="muted" style="margin:.2rem 0;font-size:.9rem">Last run: customers seen {{ sync_job.result.customers.seen }}
-        (newly linked {{ sync_job.result.customers.linked }}), sales stored {{ sync_job.result.sales.stored }},
+        (linked {{ sync_job.result.customers.linked }}, created {{ sync_job.result.customers.get('created', 0) }}),
+        sales stored {{ sync_job.result.sales.stored }}{% if sync_job.result.relinked %}, re-linked {{ sync_job.result.relinked }}{% endif %},
         total sales on file {{ sync_job.result.total_sales }}.</p>
     {% endif %}
     <form method="post" action="/admin/lightspeed/sync" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.4rem">

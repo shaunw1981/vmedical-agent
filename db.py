@@ -2465,6 +2465,21 @@ def list_unmatched_sales(limit: int = 200) -> list[dict]:
             "ORDER BY (sale_date IS NULL), sale_date DESC, id DESC LIMIT ?", (limit,))]
 
 
+def relink_unmatched_sales() -> int:
+    """Attach stored sales that have no patient yet to a patient who now carries
+    the matching Lightspeed customer id (e.g. one just auto-created). Returns the
+    number of sales newly linked."""
+    cond = ("patient_id IS NULL AND ls_customer_id IS NOT NULL AND ls_customer_id != '' "
+            "AND EXISTS (SELECT 1 FROM patients p WHERE p.lightspeed_customer_id = lightspeed_sales.ls_customer_id)")
+    with _connect() as conn:
+        n = conn.execute(f"SELECT COUNT(*) FROM lightspeed_sales WHERE {cond}").fetchone()[0]
+        conn.execute(
+            "UPDATE lightspeed_sales SET patient_id = "
+            "(SELECT p.id FROM patients p WHERE p.lightspeed_customer_id = lightspeed_sales.ls_customer_id) "
+            f"WHERE {cond}")
+        return n
+
+
 def count_lightspeed_sales() -> int:
     with _connect() as conn:
         return conn.execute("SELECT COUNT(*) FROM lightspeed_sales").fetchone()[0]

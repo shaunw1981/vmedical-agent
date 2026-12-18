@@ -176,6 +176,10 @@ LIGHTSPEED_AUTH_URL = os.environ.get(
     "LIGHTSPEED_AUTH_URL", "https://secure.retail.lightspeed.app/connect").strip()
 # Space-separated OAuth scopes to request (leave blank to use the app's default).
 LIGHTSPEED_SCOPES = os.environ.get("LIGHTSPEED_SCOPES", "").strip()
+# When a Lightspeed customer matches no existing patient, create a patient record
+# from it (so their purchases link). On by default; set to 0 to only match.
+LIGHTSPEED_AUTO_CREATE_PATIENTS = os.environ.get(
+    "LIGHTSPEED_AUTO_CREATE_PATIENTS", "1").strip().lower() not in ("0", "false", "no", "off", "")
 # Page size for list calls (X-Series max is 200).
 try:
     LIGHTSPEED_PAGE_SIZE = min(200, max(1, int(os.environ.get("LIGHTSPEED_PAGE_SIZE", "200"))))
