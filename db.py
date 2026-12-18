@@ -1432,6 +1432,84 @@ def _patient_record_counts(conn, pid: int) -> dict:
     return counts
 
 
+def delete_patient(patient_id: int) -> dict:
+    """Permanently delete a patient and all their linked records (photos rows,
+    measurements, claims, notes, purchases, etc.). Returns rows removed per table.
+    Photo *files* on disk are handled by the caller if needed."""
+    removed = {}
+    with _connect() as conn:
+        for t in _PATIENT_CHILD_TABLES:
+            cur = conn.execute(f"DELETE FROM {t} WHERE patient_id = ?", (patient_id,))
+            removed[t] = cur.rowcount
+        conn.execute("DELETE FROM patients WHERE id = ?", (patient_id,))
+    return removed
+
+
+# Words that shouldn't appear in a person's name — they signal photo-caption /
+# import junk rather than a real patient.
+_NAME_PHOTO_WORDS = {"watermarked", "photo", "photos", "gsr", "evlt", "sclero",
+                     "before", "after", "weeks", "week", "post", "baseline",
+                     "visia", "ipl", "lamprobe", "refirme"}
+_NAME_STOPWORDS = {"and", "the", "to", "with", "in", "no", "a", "of", "on", "for", "it"}
+_NAME_PLACEHOLDERS = {"test", "unknown", "walkin", "cash", "customer", "null", "na", "none"}
+
+
+def _suspicious_name_reason(first, last) -> str:
+    import re
+    full = f"{(first or '').strip()} {(last or '').strip()}".strip()
+    if not full:
+        return "blank name"
+    if "@" in full:
+        return "looks like an email"
+    if any(ch.isdigit() for ch in full):
+        return "contains numbers"
+    if any(ch in full for ch in "()[]/:"):
+        return "caption-like text"
+    if re.search(r"[^A-Za-z .,'\-]", full):
+        return "unusual characters"
+    toks = [t for t in re.split(r"[ ,]+", full.lower()) if t]
+    if any(t in _NAME_PHOTO_WORDS for t in toks):
+        return "photo-caption text"
+    if any(t in _NAME_PLACEHOLDERS for t in toks):
+        return "placeholder"
+    if len(toks) >= 4 and sum(1 for t in toks if t in _NAME_STOPWORDS) >= 2:
+        return "not a real name"
+    if len(full) > 45:
+        return "very long"
+    return ""
+
+
+def find_suspicious_patients(limit: int = 1000) -> list[dict]:
+    """Active patient records whose names look like import junk (photo captions,
+    gibberish, placeholders). Each carries its record counts so staff can see
+    what deleting one would remove. Safe-to-delete (no data) sort first."""
+    with _connect() as conn:
+        rows = [dict(r) for r in conn.execute(
+            "SELECT * FROM patients WHERE active = 1").fetchall()]
+        out = []
+        for r in rows:
+            reason = _suspicious_name_reason(r.get("first_name"), r.get("last_name"))
+            if not reason:
+                continue
+            counts = _patient_record_counts(conn, r["id"])
+            clinical = (counts.get("patient_photos", 0) + counts.get("patient_measurements", 0)
+                        + counts.get("insurance_claims", 0) + counts.get("patient_documents", 0)
+                        + counts.get("patient_notes", 0) + counts.get("patient_treatments", 0)
+                        + counts.get("patient_questionnaires", 0))
+            purchases = counts.get("lightspeed_sales", 0)
+            out.append({
+                "id": r["id"], "first_name": r.get("first_name") or "",
+                "last_name": r.get("last_name") or "",
+                "name": f"{r.get('first_name','')} {r.get('last_name','')}".strip() or "(blank)",
+                "email": r.get("email") or "", "phone": r.get("phone") or "",
+                "created_by": r.get("created_by") or "", "reason": reason,
+                "photos": counts.get("patient_photos", 0), "counts": counts,
+                "clinical": clinical, "purchases": purchases,
+                "has_data": (clinical > 0 or purchases > 0)})
+        out.sort(key=lambda x: (x["has_data"], x["name"].lower()))
+        return out[:limit]
+
+
 def find_duplicate_candidates(max_groups: int = 300) -> list[dict]:
     """Group patients that are probably the same person — by shared email or
     phone, or by a similar last name plus a matching/nickname/typo first name.

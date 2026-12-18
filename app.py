@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.86.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.87.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2944,6 +2944,48 @@ def patients_recall(request: Request, months: int = 6):
     rows.sort(key=lambda x: x["last_date"])   # oldest (most overdue) first
     return templates.TemplateResponse("patients_recall.html", _ctx(
         request, user, rows=rows, months=months, lightspeed_on=config.lightspeed_enabled()))
+
+
+# Registered before /patients/{patient_id} so "cleanup" isn't read as an id.
+@app.get("/patients/cleanup", response_class=HTMLResponse)
+def patients_cleanup(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    rows = db.find_suspicious_patients()
+    return templates.TemplateResponse("patients_cleanup.html", _ctx(
+        request, user, rows=rows, empties=sum(1 for r in rows if not r["has_data"]),
+        flash=request.session.pop("patients_flash", None)))
+
+
+@app.post("/patients/cleanup/delete")
+async def patients_cleanup_delete(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    ids = [int(x) for x in form.getlist("ids") if str(x).strip().isdigit()]
+    deleted = 0
+    for pid in ids:
+        # Remove the patient's photo files from disk, then the records.
+        for ph in db.list_patient_photos(pid):
+            photos_svc.delete_files(ph.get("std_path"), ph.get("thumb_path"), ph.get("orig_path"))
+        db.delete_patient(pid)
+        deleted += 1
+    request.session["patients_flash"] = {"ok": True, "msg": f"Deleted {deleted} record(s)."}
+    return RedirectResponse("/patients/cleanup", status_code=303)
+
+
+@app.post("/patients/{pid:int}/rename")
+def patient_rename(request: Request, pid: int, first_name: str = Form(""),
+                   last_name: str = Form("")):
+    """Safe name-only edit (used by the cleanup tool) — doesn't touch other fields."""
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    db.update_patient(pid, first_name=first_name.strip(), last_name=last_name.strip())
+    request.session["patients_flash"] = {"ok": True, "msg": "Name updated."}
+    return RedirectResponse(request.headers.get("referer") or "/patients/cleanup", status_code=303)
 
 
 @app.get("/patients/{patient_id}", response_class=HTMLResponse)

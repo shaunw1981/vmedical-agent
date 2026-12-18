@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Clean up records · Valley Medical{% endblock %}
+{% block nav %}patients{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Clean up records</h1>
+    <a class="btn ghost" href="/patients">‹ Patients</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">Records whose names look like import junk (photo captions, gibberish,
+    placeholders). Fix a name inline, or select the junk ones and delete them. <b>Deleting is permanent</b> and also
+    removes any photos/records attached to that row — the counts show what would go.</p>
+
+  {% if flash %}
+  <div class="banner {{ 'ok' if flash.ok }}">{{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  {% if rows %}
+  <p class="muted" style="font-size:.85rem">{{ rows|length }} flagged · {{ empties }} with no attached data (safest to delete).</p>
+  <form method="post" action="/patients/cleanup/delete" onsubmit="return confirm('Permanently delete the selected records and anything attached to them?')">
+    <div class="cl-actions">
+      <button type="button" class="btn ghost" id="selEmpty">Select all with no data</button>
+      <button type="button" class="btn ghost" id="selNone">Clear</button>
+      <button class="btn" type="submit" style="background:#b42318">Delete selected</button>
+    </div>
+    <div class="card" style="padding:0;overflow:auto;margin-top:.6rem">
+      <table class="cl-table">
+        <thead><tr><th></th><th>Name</th><th>Why flagged</th><th>Photos</th><th>Other data</th><th>Source</th><th>Fix name</th></tr></thead>
+        <tbody>
+        {% for r in rows %}
+        <tr class="{{ 'has-data' if r.has_data }}">
+          <td><input type="checkbox" name="ids" value="{{ r.id }}" class="cl-cb" data-empty="{{ '1' if not r.has_data else '0' }}"></td>
+          <td><a href="/patients/{{ r.id }}" target="_blank" rel="noopener">{{ r.name }}</a></td>
+          <td><span class="cl-reason">{{ r.reason }}</span></td>
+          <td class="ctr">{{ r.photos or '' }}</td>
+          <td class="ctr">{% set other = r.clinical - r.photos + r.purchases %}{% if other %}{{ other }}{% if r.purchases %} <span class="muted">({{ r.purchases }} sales)</span>{% endif %}{% endif %}</td>
+          <td class="muted" style="font-size:.8rem">{{ r.created_by }}</td>
+          <td>
+            <form method="post" action="/patients/{{ r.id }}/rename" class="cl-rename">
+              <input type="text" name="first_name" value="{{ r.first_name }}" placeholder="First" class="cl-in">
+              <input type="text" name="last_name" value="{{ r.last_name }}" placeholder="Last" class="cl-in">
+              <button class="btn secondary sm" type="submit">Save</button>
+            </form>
+          </td>
+        </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+  {% else %}
+  <p class="muted" style="margin:1.2rem 0">No suspicious records found — nothing to clean up. 🎉</p>
+  {% endif %}
+
+  <style>
+    .cl-actions{ display:flex; gap:.5rem; flex-wrap:wrap; align-items:center; }
+    .cl-table{ border-collapse:collapse; width:100%; font-size:.88rem; min-width:820px; }
+    .cl-table th{ text-align:left; padding:.5rem .6rem; background:#f3f5ef; color:#5E6B51; font-size:.72rem; text-transform:uppercase; letter-spacing:.03em; }
+    .cl-table td{ padding:.4rem .6rem; border-top:1px solid #eef1ea; vertical-align:middle; }
+    .cl-table tr.has-data td{ background:#fffdf5; }
+    .cl-table .ctr{ text-align:center; }
+    .cl-reason{ font-size:.76rem; background:#fde7e7; color:#8a2c20; border-radius:999px; padding:.08rem .5rem; }
+    .cl-rename{ display:flex; gap:.3rem; }
+    .cl-in{ width:90px; padding:.3rem .4rem; border:1px solid var(--line); border-radius:6px; font-size:.82rem; background:var(--surface,#fff); color:inherit; }
+    .btn.sm{ padding:.3rem .55rem; font-size:.8rem; }
+  </style>
+  <script>
+    (function(){
+      var cbs = Array.prototype.slice.call(document.querySelectorAll('.cl-cb'));
+      var e=document.getElementById('selEmpty'), n=document.getElementById('selNone');
+      if(e) e.addEventListener('click', function(){ cbs.forEach(function(c){ c.checked = c.dataset.empty==='1'; }); });
+      if(n) n.addEventListener('click', function(){ cbs.forEach(function(c){ c.checked=false; }); });
+    })();
+  </script>
+{% endblock %}
