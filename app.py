@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.81.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.82.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -130,6 +130,7 @@ def _ctx(request: Request, user: dict, **extra) -> dict:
         "meetings_pending": db.count_pending_meetings(),
         "inbox_count": db.count_inbox_attention(),
         "obsidian_ok": obsidian.is_configured(),
+        "announcements": db.list_active_announcements(),
     }
     base.update(extra)
     return base
@@ -169,6 +170,62 @@ def status_page(request: Request):
     return templates.TemplateResponse(
         "status.html", _ctx(request, user, status=health_svc.full_status(),
                             app_version=app.version))
+
+
+@app.get("/settings", response_class=HTMLResponse)
+def settings_hub(request: Request):
+    """One place that links to every configuration area. Each card is shown only
+    if the signed-in user has the capability for it (checked in the template)."""
+    user, resp = _guard(request)
+    if resp:
+        return resp
+    return templates.TemplateResponse(
+        "settings.html", _ctx(request, user, app_version=app.version,
+                              lightspeed_on=config.lightspeed_enabled()))
+
+
+@app.get("/admin/announcements", response_class=HTMLResponse)
+def announcements_admin(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    return templates.TemplateResponse("announcements_admin.html", _ctx(
+        request, user, items=db.list_announcements(), today=date.today().isoformat(),
+        colors=["blue", "amber", "green", "red", "grey"],
+        flash=request.session.pop("announce_flash", None)))
+
+
+@app.post("/admin/announcements")
+def announcements_create(request: Request, message: str = Form(""), color: str = Form("blue"),
+                         start_date: str = Form(""), end_date: str = Form("")):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    if not message.strip():
+        request.session["announce_flash"] = {"ok": False, "msg": "Enter a message."}
+        return RedirectResponse("/admin/announcements", status_code=303)
+    db.create_announcement(message, color, start_date, end_date, created_by=user["email"])
+    request.session["announce_flash"] = {"ok": True, "msg": "Notice posted."}
+    return RedirectResponse("/admin/announcements", status_code=303)
+
+
+@app.post("/admin/announcements/{aid:int}/toggle")
+def announcements_toggle(request: Request, aid: int, active: str = Form("")):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    db.set_announcement_active(aid, bool(active))
+    return RedirectResponse("/admin/announcements", status_code=303)
+
+
+@app.post("/admin/announcements/{aid:int}/delete")
+def announcements_delete(request: Request, aid: int):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    db.delete_announcement(aid)
+    request.session["announce_flash"] = {"ok": True, "msg": "Notice deleted."}
+    return RedirectResponse("/admin/announcements", status_code=303)
 
 
 # --- Auth --------------------------------------------------------------------
@@ -2649,23 +2706,29 @@ def patients_list(request: Request, q: str = "", last: str = "", first: str = ""
     # Sort newest-first when asked, or whenever a "last updated" window is active;
     # otherwise keep A–Z by (last, first) name.
     order = "recent" if (sort == "recent" or cutoff) else "name"
-    searching = bool(last.strip() or first.strip() or q.strip())
+    searching = bool(last.strip() or first.strip() or q.strip() or updated)
     if searching:
         # Separate last/first boxes take priority; q stays as a fallback.
         if last.strip() or first.strip():
             results = db.search_patients_split(last, first, limit=500)
-        else:
+        elif q.strip():
             results = db.search_patients(q, limit=500)
+        else:   # a "last updated" window on its own
+            results = db.list_patients(limit=500, updated_since=cutoff, order="recent")
         if cutoff:
             results = [r for r in results if (r.get("updated_at") or "") >= cutoff]
         if order == "recent":
             results.sort(key=lambda r: r.get("updated_at") or "", reverse=True)
     else:
-        results = db.list_patients(limit=500, updated_since=cutoff, order=order)
+        # No search: show the A–Z index + a short recently-updated list instead
+        # of the whole roster.
+        results = []
+    recent = db.list_patients(limit=5, order="recent")
     return templates.TemplateResponse(
         "patients_list.html",
-        _ctx(request, user, patients=results, q=q, last=last, first=first,
+        _ctx(request, user, patients=results, recent=recent, q=q, last=last, first=first,
              updated=updated, sort=order, shown=len(results), searching=searching,
+             alphabet=list("ABCDEFGHIJKLMNOPQRSTUVWXYZ"),
              total=db.count_patients(), ghl_enabled=config.ghl_contacts_enabled(),
              flash=request.session.pop("patients_flash", None)),
     )

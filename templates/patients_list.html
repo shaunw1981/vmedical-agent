@@ -33,6 +33,11 @@
       <button class="btn" type="submit">Search</button>
       {% if last or first or q or updated %}<a class="btn ghost" href="/patients">Clear</a>{% endif %}
     </form>
+    <div class="az-bar" aria-label="Browse by last name">
+      {% for L in alphabet %}
+      <a class="az {{ 'on' if (last|upper == L) }}" href="/patients?last={{ L }}">{{ L }}</a>
+      {% endfor %}
+    </div>
   </div>
 
   <div class="card">
@@ -53,25 +58,7 @@
     </form>
   </div>
 
-  <div class="card">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
-      <h2 style="font-size:1.05rem;margin:0;color:#5E6B51">
-        {{ 'Search results' if searching else 'All patients' }}
-        {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
-          {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
-        <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
-      {% set _qs = ('&q=' ~ (q|urlencode)) if q else '' %}{% set _us = ('&updated=' ~ updated) if updated else '' %}
-      {% set _ls = ('&last=' ~ (last|urlencode)) if last else '' %}{% set _fs = ('&first=' ~ (first|urlencode)) if first else '' %}
-      {% set _qs = _qs ~ _ls ~ _fs %}
-      <div class="pt-sort" role="group" aria-label="Sort patients">
-        <span class="muted" style="font-size:.78rem">Sort:</span>
-        <a class="pt-sortbtn {{ 'on' if sort != 'recent' }}" href="/patients?sort=name{{ _qs }}{{ _us }}">Name</a>
-        <a class="pt-sortbtn {{ 'on' if sort == 'recent' }}" href="/patients?sort=recent{{ _qs }}{{ _us }}">Recently updated</a>
-      </div>
-    </div>
-    {% if patients %}
-    <div class="pt-list">
-      {% for p in patients %}
+  {% macro ptrow(p) %}
       <a class="pt-row" href="/patients/{{ p.id }}">
         {% if p.headshot_thumb %}
           <img class="pt-avatar pt-avatar-img" src="/patients/{{ p.id }}/headshot?v={{ p.updated_at }}" alt="" loading="lazy">
@@ -86,10 +73,39 @@
         {% if p.ghl_contact_id %}<span class="badge" title="Linked to GoHighLevel">GHL</span>{% endif %}
         {% if p.updated_at %}<span class="pt-updated muted" title="Last updated">{{ p.updated_at[:10] }}</span>{% endif %}
       </a>
-      {% endfor %}
+  {% endmacro %}
+
+  <div class="card">
+    {% if searching %}
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
+      <h2 style="font-size:1.05rem;margin:0;color:#5E6B51">
+        {% if last and last|length == 1 and not first %}Last name “{{ last|upper }}”{% else %}Search results{% endif %}
+        {% if updated %}<span class="muted" style="font-weight:400;font-size:.9rem">· updated in the
+          {{ {'7':'last 7 days','30':'last 30 days','90':'last 90 days','365':'last year'}[updated] }}</span>{% endif %}
+        <span class="muted" style="font-weight:400;font-size:.9rem">({{ shown }})</span></h2>
+      {% set _qs = ('&q=' ~ (q|urlencode)) if q else '' %}{% set _us = ('&updated=' ~ updated) if updated else '' %}
+      {% set _ls = ('&last=' ~ (last|urlencode)) if last else '' %}{% set _fs = ('&first=' ~ (first|urlencode)) if first else '' %}
+      {% set _qs = _qs ~ _ls ~ _fs %}
+      <div class="pt-sort" role="group" aria-label="Sort patients">
+        <span class="muted" style="font-size:.78rem">Sort:</span>
+        <a class="pt-sortbtn {{ 'on' if sort != 'recent' }}" href="/patients?sort=name{{ _qs }}{{ _us }}">Name</a>
+        <a class="pt-sortbtn {{ 'on' if sort == 'recent' }}" href="/patients?sort=recent{{ _qs }}{{ _us }}">Recently updated</a>
+      </div>
     </div>
+    {% if patients %}
+    <div class="pt-list">{% for p in patients %}{{ ptrow(p) }}{% endfor %}</div>
     {% else %}
-      <p class="muted" style="margin:0">{{ 'No patients match that search.' if q else 'No patients yet — add one above.' }}</p>
+      <p class="muted" style="margin:0">No patients match that search.</p>
+    {% endif %}
+    {% else %}
+    <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">Recently updated
+      <span class="muted" style="font-weight:400;font-size:.9rem">· last {{ recent|length }}</span></h2>
+    {% if recent %}
+    <div class="pt-list">{% for p in recent %}{{ ptrow(p) }}{% endfor %}</div>
+    {% else %}
+      <p class="muted" style="margin:0">No patients yet — add one above.</p>
+    {% endif %}
+    <p class="muted" style="font-size:.82rem;margin:.8rem 0 0">Pick a letter above to browse by last name, or search by name.</p>
     {% endif %}
   </div>
 
@@ -99,6 +115,12 @@
     .pt-form .field > span{ font-size:.8rem; font-weight:600; color:var(--muted); }
     .pt-form input, .pt-form textarea{ width:100%; box-sizing:border-box; padding:.55rem .7rem;
       border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.95rem; }
+    .az-bar{ display:flex; flex-wrap:wrap; gap:.3rem; margin-top:.7rem; }
+    .az{ display:inline-flex; align-items:center; justify-content:center; min-width:30px; height:30px; padding:0 .3rem;
+      border:1px solid var(--line); border-radius:7px; text-decoration:none; color:inherit; font-weight:700;
+      font-size:.85rem; background:var(--surface,#fff); }
+    .az:hover{ background:#f3f5f0; }
+    .az.on{ background:var(--brand,#7c8a73); color:#fff; border-color:var(--brand,#7c8a73); }
     .pt-list{ display:flex; flex-direction:column; }
     .pt-row{ display:flex; align-items:center; gap:.8rem; padding:.7rem .4rem; border-top:1px solid var(--line);
       text-decoration:none; color:inherit; }

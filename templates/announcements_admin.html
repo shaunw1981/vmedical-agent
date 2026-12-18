@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+{% block title %}Announcements · Valley Medical{% endblock %}
+{% block nav %}settings{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Announcements</h1>
+    <a class="btn ghost" href="/settings">‹ Settings</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">Post a notice that everyone sees across the app while it's active and
+    within its date range. Leave dates blank for “show immediately / no end”.</p>
+
+  {% if flash %}
+  <div class="banner {{ 'ok' if flash.ok }}">{{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">New notice</h2>
+    <form method="post" action="/admin/announcements" class="an-form">
+      <label class="an-field"><span>Message</span>
+        <textarea name="message" rows="2" required placeholder="e.g. Clinic closed Friday for staff training"></textarea></label>
+      <div class="an-row">
+        <label class="an-field"><span>Colour</span>
+          <select name="color">
+            {% for c in colors %}<option value="{{ c }}">{{ c|capitalize }}</option>{% endfor %}
+          </select></label>
+        <label class="an-field"><span>Start date <span class="muted">(optional)</span></span>
+          <input type="date" name="start_date"></label>
+        <label class="an-field"><span>End date <span class="muted">(optional)</span></span>
+          <input type="date" name="end_date"></label>
+      </div>
+      <div style="margin-top:.7rem"><button class="btn" type="submit">Post notice</button></div>
+    </form>
+  </div>
+
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1.05rem;margin:0 0 .6rem;color:#5E6B51">Posted notices</h2>
+    {% if items %}
+    <div class="an-list">
+      {% for a in items %}
+      {% set live = a.active and (not a.start_date or a.start_date <= today) and (not a.end_date or a.end_date >= today) %}
+      <div class="an-item">
+        <div class="sys-note sys-{{ a.color }}" style="margin:0 0 .4rem">{{ a.message }}</div>
+        <div class="an-meta muted">
+          {% if live %}<span class="an-badge live">Showing now</span>
+          {% elif not a.active %}<span class="an-badge off">Off</span>
+          {% else %}<span class="an-badge sched">Scheduled / expired</span>{% endif %}
+          · {{ a.start_date or 'from now' }} → {{ a.end_date or 'no end' }}
+          {% if a.created_by %}· by {{ a.created_by }}{% endif %}
+        </div>
+        <div class="an-actions">
+          <form method="post" action="/admin/announcements/{{ a.id }}/toggle" style="display:inline">
+            {% if a.active %}<button class="btn ghost sm" name="active" value="" type="submit">Turn off</button>
+            {% else %}<button class="btn ghost sm" name="active" value="1" type="submit">Turn on</button>{% endif %}
+          </form>
+          <form method="post" action="/admin/announcements/{{ a.id }}/delete" style="display:inline"
+                onsubmit="return confirm('Delete this notice?')">
+            <button class="linkbtn" type="submit" title="Delete">🗑</button>
+          </form>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="muted" style="margin:0">No notices yet.</p>
+    {% endif %}
+  </div>
+
+  <style>
+    .an-form .an-field{ display:flex; flex-direction:column; gap:.25rem; margin-top:.5rem; }
+    .an-form .an-field > span{ font-size:.8rem; font-weight:600; color:var(--muted); }
+    .an-form textarea, .an-form input, .an-form select{ width:100%; box-sizing:border-box; padding:.55rem .7rem;
+      border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.95rem; }
+    .an-row{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem; }
+    .an-item{ padding:.7rem 0; border-top:1px solid var(--line); }
+    .an-item:first-child{ border-top:0; }
+    .an-meta{ font-size:.78rem; }
+    .an-badge{ font-weight:700; padding:.05rem .45rem; border-radius:999px; font-size:.72rem; }
+    .an-badge.live{ background:#dcfce7; color:#166534; }
+    .an-badge.off{ background:#eef1ec; color:#5b6552; }
+    .an-badge.sched{ background:#fef3c7; color:#92400e; }
+    .an-actions{ margin-top:.4rem; display:flex; gap:.5rem; align-items:center; }
+    .btn.sm{ padding:.3rem .6rem; font-size:.82rem; }
+    .linkbtn{ background:none; border:0; cursor:pointer; font-size:1rem; }
+  </style>
+{% endblock %}

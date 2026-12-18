@@ -1,0 +1,51 @@
+{% extends "base.html" %}
+{% block title %}Settings · Valley Medical{% endblock %}
+{% block nav %}settings{% endblock %}
+{% block content %}
+  <div class="page-head">
+    <h1 style="margin:0">Settings</h1>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1.2rem">Everything that configures the dashboard, in one place.
+    You'll only see the sections your role can manage.</p>
+
+  {% set cards = [
+    ('manage_users',    '/admin/users',        'Team &amp; access',     'Add team members, set roles, reset passwords.'),
+    ('manage_patients', '/insurance/settings', 'Insurance providers',  'The provider list used on claims and fittings.'),
+    ('manage_photos',   '/photos/positions',   'Photo positions',      'Progress-photo poses and procedure categories.'),
+    ('manage_settings', '/admin/announcements', 'Announcements',       'Post a system-wide notice everyone sees, with a colour and dates.'),
+    ('manage_settings', '/admin/lightspeed',   'Lightspeed (POS)',     'Connect the point of sale and run / schedule syncs.'),
+    ('manage_knowledge','/knowledge',          'Knowledge base',       "What Charlie knows when answering."),
+    ('manage_knowledge','/knowledge/persona',  'AI persona',           "Charlie's tone and voice."),
+  ] %}
+
+  <div class="set-grid">
+    {% for cap, href, title, desc in cards %}
+      {% if can(user.role, cap) %}
+      <a class="set-card" href="{{ href }}">
+        <div class="set-title">{{ title|safe }}{% if href == '/admin/lightspeed' %}
+          <span class="set-dot {{ 'on' if lightspeed_on else 'off' }}">{{ 'connected' if lightspeed_on else 'not connected' }}</span>{% endif %}</div>
+        <div class="set-desc">{{ desc|safe }}</div>
+      </a>
+      {% endif %}
+    {% endfor %}
+    {# System status is available to anyone signed in. #}
+    <a class="set-card" href="/status">
+      <div class="set-title">System status</div>
+      <div class="set-desc">Health checks, connections, and the running version.</div>
+    </a>
+  </div>
+
+  <p class="muted" style="font-size:.8rem;margin:1.4rem 0 0">Version {{ app_version }}</p>
+
+  <style>
+    .set-grid{ display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:.8rem; }
+    .set-card{ display:block; text-decoration:none; color:inherit; border:1px solid var(--line);
+      border-radius:12px; padding:.9rem 1rem; background:var(--surface,#fff); transition:border-color .12s, transform .12s; }
+    .set-card:hover{ border-color:#9fb089; transform:translateY(-1px); }
+    .set-title{ font-weight:700; color:#5E6B51; display:flex; align-items:center; gap:.5rem; flex-wrap:wrap; }
+    .set-desc{ font-size:.85rem; color:var(--muted); margin-top:.3rem; line-height:1.4; }
+    .set-dot{ font-size:.68rem; font-weight:700; padding:.08rem .45rem; border-radius:999px; }
+    .set-dot.on{ background:#dcfce7; color:#166534; }
+    .set-dot.off{ background:#eef1ec; color:#5b6552; }
+  </style>
+{% endblock %}

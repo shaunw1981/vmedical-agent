@@ -13,7 +13,7 @@ the structured state the dashboard needs (statuses, roles, who responded, etc.).
 
 import os
 import sqlite3
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
@@ -515,6 +515,19 @@ def init_db() -> None:
             );
             CREATE INDEX IF NOT EXISTS idx_calblocks_cal ON calendar_blocks (calendar_id);
 
+            -- System-wide notices an admin can post for everyone (with a colour
+            -- and an optional visible date range).
+            CREATE TABLE IF NOT EXISTS announcements (
+                id          INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at  TEXT NOT NULL,
+                message     TEXT NOT NULL,
+                color       TEXT NOT NULL DEFAULT 'blue',   -- blue|amber|green|red|grey
+                start_date  TEXT,                           -- 'YYYY-MM-DD' or '' = immediately
+                end_date    TEXT,                           -- 'YYYY-MM-DD' or '' = no end
+                active      INTEGER NOT NULL DEFAULT 1,
+                created_by  TEXT
+            );
+
             -- Document / file attachments on a patient. Files live on disk;
             -- this table records metadata + the local path.
             CREATE TABLE IF NOT EXISTS patient_documents (
@@ -630,9 +643,17 @@ def init_db() -> None:
         # Seed the procedure categories once, from the archive's service folders.
         if not conn.execute("SELECT COUNT(*) FROM photo_procedures").fetchone()[0]:
             procs = ["DS", "EVLT & UGF", "Sclero", "IPL", "ZO", "VISIA", "Refirme",
-                     "Lamprobe", "Hypopigmentation", "LV", "Misc"]
+                     "Lamprobe", "Hypopigmentation", "LV", "Ultrasound", "Dysport", "Misc"]
             conn.executemany("INSERT INTO photo_procedures (name, sort_order, active) "
                              "VALUES (?, ?, 1)", [(p, i * 10) for i, p in enumerate(procs)])
+        # Ensure newer categories exist on databases seeded before they were added.
+        # (Only inserts when the name has never existed, so a soft-deleted one
+        # isn't resurrected.)
+        for _pname in ("Ultrasound", "Dysport"):
+            if not conn.execute("SELECT 1 FROM photo_procedures WHERE name = ?", (_pname,)).fetchone():
+                _mo = conn.execute("SELECT COALESCE(MAX(sort_order), 0) FROM photo_procedures").fetchone()[0]
+                conn.execute("INSERT INTO photo_procedures (name, sort_order, active) VALUES (?, ?, 1)",
+                             (_pname, _mo + 10))
         meas_cols = {row["name"] for row in conn.execute("PRAGMA table_info(patient_measurements)")}
         for col in ("total", "copay", "pc"):
             if meas_cols and col not in meas_cols:
@@ -2231,6 +2252,52 @@ def update_calendar_block(block_id: int, start_date: str, end_date: str,
 def delete_calendar_block(block_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM calendar_blocks WHERE id = ?", (block_id,))
+
+
+# --- System-wide announcements ----------------------------------------------
+_ANNOUNCEMENT_COLORS = ("blue", "amber", "green", "red", "grey")
+
+
+def create_announcement(message: str, color: str = "blue", start_date: str = "",
+                        end_date: str = "", created_by: str = "") -> int:
+    color = (color or "blue").strip().lower()
+    if color not in _ANNOUNCEMENT_COLORS:
+        color = "blue"
+    with _connect() as conn:
+        cur = conn.execute(
+            "INSERT INTO announcements (created_at, message, color, start_date, end_date, "
+            "active, created_by) VALUES (?,?,?,?,?,1,?)",
+            (datetime.now().isoformat(timespec="seconds"), (message or "").strip(), color,
+             (start_date or "").strip(), (end_date or "").strip(), created_by))
+        return int(cur.lastrowid)
+
+
+def list_announcements() -> list[dict]:
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM announcements ORDER BY id DESC")]
+
+
+def list_active_announcements() -> list[dict]:
+    """Active notices whose date window includes today (blank dates = open-ended)."""
+    today = date.today().isoformat()
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT * FROM announcements WHERE active = 1 "
+            "AND (start_date IS NULL OR start_date = '' OR start_date <= ?) "
+            "AND (end_date IS NULL OR end_date = '' OR end_date >= ?) "
+            "ORDER BY id DESC", (today, today))]
+
+
+def set_announcement_active(aid: int, active: bool) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE announcements SET active = ? WHERE id = ?",
+                     (1 if active else 0, aid))
+
+
+def delete_announcement(aid: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM announcements WHERE id = ?", (aid,))
 
 
 # --- Lightspeed X-Series (POS) -----------------------------------------------

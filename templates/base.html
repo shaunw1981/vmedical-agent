@@ -17,6 +17,14 @@
 
   <link rel="stylesheet" href="/static/css/app.css?v={{ ASSET_VER }}">
   <script src="/static/js/app.js?v={{ ASSET_VER }}" defer></script>
+  <style>
+    .sys-note{ border:1px solid; border-radius:10px; padding:.7rem 1rem; margin-bottom:1rem; font-weight:600; white-space:pre-wrap; }
+    .sys-blue{ background:#eff6ff; border-color:#bfdbfe; color:#1e40af; }
+    .sys-amber{ background:#fffbeb; border-color:#fde68a; color:#92400e; }
+    .sys-green{ background:#f0fdf4; border-color:#bbf7d0; color:#166534; }
+    .sys-red{ background:#fef2f2; border-color:#fecaca; color:#991b1b; }
+    .sys-grey{ background:#f3f4f6; border-color:#e5e7eb; color:#374151; }
+  </style>
 </head>
 <body>
   {% set nav_current %}{% block nav %}{% endblock %}{% endset %}
@@ -34,6 +42,11 @@
       {% endif %}
 
       <main>
+        {% if user and announcements %}
+        {% for a in announcements %}
+        <div class="sys-note sys-{{ a.color }}">{{ a.message }}</div>
+        {% endfor %}
+        {% endif %}
         {% if user and not obsidian_ok %}
         <div class="banner">⚠️ The Obsidian vault isn't connected yet — notes are being saved
           to the local database only. Set <code>OBSIDIAN_VAULT_PATH</code> in <code>.env</code>
