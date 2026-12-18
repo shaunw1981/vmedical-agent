@@ -21,8 +21,10 @@ def enabled() -> bool:
 
 
 def send_email(to: str, subject: str, body: str,
-               from_addr: Optional[str] = None, reply_to: Optional[str] = None) -> dict:
-    """Send a plain-text email. Raises on failure.
+               from_addr: Optional[str] = None, reply_to: Optional[str] = None,
+               html: Optional[str] = None) -> dict:
+    """Send an email. Raises on failure. If `html` is given, a branded HTML part
+    is attached with the plain `body` as the fallback.
 
     from_addr sets the visible From (defaults to SMTP_FROM / IMAP_USER). Note the
     authenticated mailbox must be allowed to send as that address, or the mail
@@ -41,6 +43,8 @@ def send_email(to: str, subject: str, body: str,
         msg["Reply-To"] = reply_to.strip()
     msg["Subject"] = (subject or "").strip() or "A message from Valley Medical"
     msg.set_content(body or "")
+    if html:
+        msg.add_alternative(html, subtype="html")
 
     ctx = ssl.create_default_context()
     with smtplib.SMTP(config.SMTP_HOST, config.SMTP_PORT, timeout=20) as server:

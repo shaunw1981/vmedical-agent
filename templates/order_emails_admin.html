@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Order emails · Valley Medical{% endblock %}
+{% block nav %}settings{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Order pickup email</h1>
+    <a class="btn ghost" href="/settings">‹ Settings</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">This branded email is sent to the patient automatically when an order is
+    moved to <b>Awaiting pickup</b> (once per order, only if the patient has an email on file).</p>
+
+  {% if not email_on %}
+  <div class="banner" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">⚠️ Email sending isn't configured
+    (IMAP_USER / IMAP_PASSWORD in <code>.env</code>), so notices won't actually send yet.</div>
+  {% endif %}
+  {% if flash %}
+  <div class="banner {{ 'ok' if flash.ok }}">{{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  <div class="card" style="max-width:720px">
+    <form method="post" action="/admin/order-emails" class="oe-form">
+      <label class="oe-field"><span>Subject</span>
+        <input type="text" name="subject" value="{{ subject }}"></label>
+      <label class="oe-field"><span>Message</span>
+        <textarea name="body" rows="9">{{ body }}</textarea></label>
+      <p class="muted" style="font-size:.82rem;margin:.2rem 0 0">Placeholders you can use:
+        <code>{{ '{{first_name}}' }}</code>, <code>{{ '{{patient_name}}' }}</code>,
+        <code>{{ '{{location}}' }}</code> (Kentville/Summerside), <code>{{ '{{clinic}}' }}</code>.
+        The clinic logo &amp; branding are added around this message automatically.</p>
+      <div style="margin-top:.8rem;display:flex;gap:.5rem;flex-wrap:wrap">
+        <button class="btn" type="submit">Save template</button>
+      </div>
+    </form>
+    <form method="post" action="/admin/order-emails/test" style="margin-top:.6rem">
+      <button class="btn ghost" type="submit" {{ 'disabled' if not email_on }}>Send a test to {{ my_email or 'me' }}</button>
+    </form>
+  </div>
+
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1rem;margin:0 0 .5rem;color:#5E6B51">Preview</h2>
+    <div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">
+      <div style="border-bottom:3px solid #7c8a73;padding:14px;text-align:center;font-weight:700;color:#5E6B51">{{ clinic }}</div>
+      <div style="padding:18px;white-space:pre-wrap;font-size:.95rem">{{ body|replace('{{first_name}}','Marion')|replace('{{patient_name}}','Marion Dowling')|replace('{{location}}','Kentville')|replace('{{clinic}}',clinic) }}</div>
+    </div>
+    <p class="muted" style="font-size:.78rem;margin:.4rem 0 0">Approximate — the real email uses the clinic logo if one is set.</p>
+  </div>
+
+  <style>
+    .oe-form .oe-field{ display:flex; flex-direction:column; gap:.25rem; margin-top:.6rem; }
+    .oe-form .oe-field > span{ font-size:.8rem; font-weight:600; color:var(--muted); }
+    .oe-form input, .oe-form textarea{ width:100%; box-sizing:border-box; padding:.6rem .75rem; border:1px solid var(--line);
+      border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.95rem; font-family:inherit; }
+  </style>
+{% endblock %}

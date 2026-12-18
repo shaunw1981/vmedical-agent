@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.84.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.85.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -226,6 +226,52 @@ def announcements_delete(request: Request, aid: int):
     db.delete_announcement(aid)
     request.session["announce_flash"] = {"ok": True, "msg": "Notice deleted."}
     return RedirectResponse("/admin/announcements", status_code=303)
+
+
+@app.get("/admin/order-emails", response_class=HTMLResponse)
+def order_emails_admin(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    subj, body = _order_email_tmpl()
+    return templates.TemplateResponse("order_emails_admin.html", _ctx(
+        request, user, subject=subj, body=body, email_on=mailer.enabled(),
+        my_email=user.get("email", ""), clinic=config.CLINIC_NAME,
+        flash=request.session.pop("order_email_flash", None)))
+
+
+@app.post("/admin/order-emails")
+def order_emails_save(request: Request, subject: str = Form(""), body: str = Form("")):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    db.set_setting("order_pickup_subject", (subject or "").strip() or DEFAULT_PICKUP_SUBJECT)
+    db.set_setting("order_pickup_body", body or DEFAULT_PICKUP_BODY)
+    request.session["order_email_flash"] = {"ok": True, "msg": "Pickup email template saved."}
+    return RedirectResponse("/admin/order-emails", status_code=303)
+
+
+@app.post("/admin/order-emails/test")
+def order_emails_test(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    to = (user.get("email") or "").strip()
+    if not mailer.enabled() or not to:
+        request.session["order_email_flash"] = {"ok": False, "msg": "Email isn't configured, or your account has no email."}
+        return RedirectResponse("/admin/order-emails", status_code=303)
+    subj, body = _order_email_tmpl()
+    sample_p = {"first_name": (user.get("name") or "there").split(" ")[0], "last_name": ""}
+    sample_o = {"location": "Kentville"}
+    subj = "[Test] " + _fill_order_tokens(subj, sample_p, sample_o)
+    text = _fill_order_tokens(body, sample_p, sample_o)
+    try:
+        mailer.send_email(to, subj, text, from_addr=config.CLINIC_REPLY_FROM,
+                          reply_to=config.CLINIC_REPLY_FROM, html=_brand_email_html(text))
+        request.session["order_email_flash"] = {"ok": True, "msg": f"Test email sent to {to}."}
+    except Exception as exc:  # noqa: BLE001
+        request.session["order_email_flash"] = {"ok": False, "msg": f"Test failed: {exc}"}
+    return RedirectResponse("/admin/order-emails", status_code=303)
 
 
 # --- Auth --------------------------------------------------------------------
@@ -3341,6 +3387,68 @@ ORDER_LOCATIONS = ["Kentville", "Summerside"]
 ORDER_SUPPLIERS = ["Bauerfeind", "Sigvaris", "Other"]
 _ORDER_EDITABLE = ("location", "supplier", "order_ref", "patient_name", "stocking_code",
                    "quantity", "order_date", "status", "notes")
+ORDER_PICKUP_STATUS = "Awaiting pickup"
+DEFAULT_PICKUP_SUBJECT = "Your order is ready for pickup"
+DEFAULT_PICKUP_BODY = (
+    "Hi {{first_name}},\n\n"
+    "Good news — your compression garments are now in and ready for pickup at our "
+    "{{location}} clinic.\n\n"
+    "Please stop by during our regular business hours. If you have any questions, "
+    "just reply to this email.\n\n"
+    "Thank you,\n{{clinic}}")
+
+
+def _order_email_tmpl():
+    return (db.get_setting("order_pickup_subject") or DEFAULT_PICKUP_SUBJECT,
+            db.get_setting("order_pickup_body") or DEFAULT_PICKUP_BODY)
+
+
+def _fill_order_tokens(text: str, patient: dict, order: dict) -> str:
+    first = (patient.get("first_name") or "").strip() or (patient.get("last_name") or "").strip() or "there"
+    full = f"{patient.get('first_name','')} {patient.get('last_name','')}".strip() or "there"
+    for k, v in {"{{first_name}}": first, "{{patient_name}}": full,
+                 "{{location}}": order.get("location") or "", "{{clinic}}": config.CLINIC_NAME}.items():
+        text = text.replace(k, v)
+    return text
+
+
+def _brand_email_html(body_text: str) -> str:
+    import html as _h
+    inner = _h.escape(body_text).replace("\n", "<br>")
+    if config.BRAND_LOGO_URL:
+        head = f'<img src="{config.BRAND_LOGO_URL}" alt="{_h.escape(config.CLINIC_NAME)}" style="max-height:52px">'
+    else:
+        head = f'<div style="font-size:20px;font-weight:700;color:#5E6B51">{_h.escape(config.CLINIC_NAME)}</div>'
+    return (
+        '<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;color:#333">'
+        f'<div style="border-bottom:3px solid #7c8a73;padding:16px 0;text-align:center">{head}</div>'
+        f'<div style="padding:22px 10px;font-size:15px;line-height:1.55">{inner}</div>'
+        f'<div style="border-top:1px solid #eee;padding:14px 10px;font-size:12px;color:#999;text-align:center">'
+        f'{_h.escape(config.CLINIC_NAME)}</div></div>')
+
+
+def _send_pickup_email(order_id: int) -> str:
+    """Email the patient that their order is ready. Returns a flash suffix.
+    Sends at most once per order (guarded by pickup_emailed_at)."""
+    o = db.get_order(order_id)
+    if not o or o.get("pickup_emailed_at"):
+        return ""
+    patient = db.get_patient(o["patient_id"]) if o.get("patient_id") else None
+    email = ((patient or {}).get("email") or "").strip()
+    if not email:
+        return " (no email on file — patient not notified)"
+    if not mailer.enabled():
+        return " (email isn't configured — patient not notified)"
+    subj, body = _order_email_tmpl()
+    subj = _fill_order_tokens(subj, patient, o)
+    text = _fill_order_tokens(body, patient, o)
+    try:
+        mailer.send_email(email, subj, text, from_addr=config.CLINIC_REPLY_FROM,
+                          reply_to=config.CLINIC_REPLY_FROM, html=_brand_email_html(text))
+        db.mark_order_pickup_emailed(order_id)
+        return f" Pickup email sent to {email}."
+    except Exception as exc:  # noqa: BLE001
+        return f" (pickup email failed: {exc})"
 
 
 @app.get("/orders", response_class=HTMLResponse)
@@ -3380,12 +3488,17 @@ async def orders_update(request: Request, oid: int):
     user, resp = _guard(request, "manage_patients")
     if resp:
         return resp
-    if not db.get_order(oid):
+    prev = db.get_order(oid)
+    if not prev:
         return JSONResponse({"error": "unknown order"}, status_code=404)
     form = await request.form()
     fields = {k: form.get(k) for k in _ORDER_EDITABLE if k in form}
     db.update_order(oid, **fields)
-    request.session["orders_flash"] = {"ok": True, "msg": "Order updated."}
+    suffix = ""
+    # Moving an order TO "Awaiting pickup" notifies the patient (once).
+    if fields.get("status") == ORDER_PICKUP_STATUS and prev.get("status") != ORDER_PICKUP_STATUS:
+        suffix = _send_pickup_email(oid)
+    request.session["orders_flash"] = {"ok": True, "msg": "Order updated." + suffix}
     return RedirectResponse(_orders_back(form), status_code=303)
 
 

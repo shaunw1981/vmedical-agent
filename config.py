@@ -346,6 +346,10 @@ WORDPRESS_DEFAULT_AUTHOR = os.environ.get("WORDPRESS_DEFAULT_AUTHOR", "").strip(
 # header. Leave blank to use the template's default relative path.
 WORDPRESS_LOGO_URL = os.environ.get("WORDPRESS_LOGO_URL", "").strip()
 
+# Branding used in outgoing customer emails (e.g. the order-pickup notice).
+CLINIC_NAME = os.environ.get("CLINIC_NAME", "Valley Medical").strip() or "Valley Medical"
+BRAND_LOGO_URL = os.environ.get("BRAND_LOGO_URL", "").strip() or WORDPRESS_LOGO_URL
+
 
 def wordpress_enabled() -> bool:
     """True once the WordPress URL + credentials are configured."""

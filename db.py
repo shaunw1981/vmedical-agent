@@ -545,7 +545,8 @@ def init_db() -> None:
                 status        TEXT NOT NULL DEFAULT 'Pending',    -- Pending|Ordered|Awaiting pickup|Completed
                 notes         TEXT,
                 measurement_id INTEGER,                           -- fitting that created it, if any
-                created_by    TEXT
+                created_by    TEXT,
+                pickup_emailed_at TEXT                             -- when the "ready for pickup" email was sent
             );
             CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
 
@@ -685,6 +686,9 @@ def init_db() -> None:
         claim_cols = {row["name"] for row in conn.execute("PRAGMA table_info(insurance_claims)")}
         if claim_cols and "primary_member" not in claim_cols:
             conn.execute("ALTER TABLE insurance_claims ADD COLUMN primary_member TEXT")
+        order_cols = {row["name"] for row in conn.execute("PRAGMA table_info(orders)")}
+        if order_cols and "pickup_emailed_at" not in order_cols:
+            conn.execute("ALTER TABLE orders ADD COLUMN pickup_emailed_at TEXT")
         pat_cols2 = {row["name"] for row in conn.execute("PRAGMA table_info(patients)")}
         if pat_cols2 and "lightspeed_customer_id" not in pat_cols2:
             conn.execute("ALTER TABLE patients ADD COLUMN lightspeed_customer_id TEXT")
@@ -2328,6 +2332,12 @@ def get_order(order_id: int) -> Optional[dict]:
 def delete_order(order_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+
+def mark_order_pickup_emailed(order_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("UPDATE orders SET pickup_emailed_at = ? WHERE id = ?",
+                     (datetime.now().isoformat(timespec="seconds"), order_id))
 
 
 def list_orders(location: str = "", status: str = "", q: str = "",
