@@ -2661,6 +2661,90 @@ def list_unmatched_sales(limit: int = 200) -> list[dict]:
             "ORDER BY (sale_date IS NULL), sale_date DESC, id DESC LIMIT ?", (limit,))]
 
 
+def _d(sale_date_col: str = "sale_date") -> str:
+    return f"substr({sale_date_col}, 1, 10)"
+
+
+def pos_revenue_summary(start: str, end: str) -> dict:
+    with _connect() as conn:
+        r = conn.execute(
+            f"SELECT COUNT(*) orders, COALESCE(SUM(total_price),0) revenue, "
+            f"COALESCE(SUM(total_tax),0) tax, COUNT(DISTINCT ls_customer_id) buyers "
+            f"FROM lightspeed_sales WHERE {_d()} BETWEEN ? AND ?", (start, end)).fetchone()
+    orders = r["orders"] or 0
+    revenue = round(r["revenue"] or 0, 2)
+    return {"orders": orders, "revenue": revenue, "tax": round(r["tax"] or 0, 2),
+            "buyers": r["buyers"] or 0, "aov": round(revenue / orders, 2) if orders else 0.0}
+
+
+def pos_monthly_revenue(months: int = 12) -> list[dict]:
+    """Revenue + order count per month for the last `months` calendar months."""
+    from datetime import date as _date
+    today = _date.today()
+    keys = []
+    y, m = today.year, today.month
+    for _ in range(months):
+        keys.append(f"{y:04d}-{m:02d}")
+        m -= 1
+        if m == 0:
+            m = 12; y -= 1
+    keys.reverse()
+    start = keys[0] + "-01"
+    with _connect() as conn:
+        rows = {r["m"]: r for r in conn.execute(
+            "SELECT substr(sale_date,1,7) m, COUNT(*) orders, COALESCE(SUM(total_price),0) revenue "
+            "FROM lightspeed_sales WHERE substr(sale_date,1,10) >= ? GROUP BY m", (start,))}
+    return [{"month": k, "revenue": round((rows[k]["revenue"] if k in rows else 0) or 0, 2),
+             "orders": (rows[k]["orders"] if k in rows else 0)} for k in keys]
+
+
+def pos_top_products(start: str, end: str, limit: int = 10) -> list[dict]:
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT l.product_name name, COALESCE(SUM(l.quantity),0) units, "
+            "COALESCE(SUM(l.total),0) revenue FROM lightspeed_sale_lines l "
+            "JOIN lightspeed_sales s ON s.id = l.sale_id "
+            f"WHERE {_d('s.sale_date')} BETWEEN ? AND ? AND l.product_name IS NOT NULL AND l.product_name != '' "
+            "GROUP BY lower(l.product_name) ORDER BY revenue DESC, units DESC LIMIT ?",
+            (start, end, limit)).fetchall()
+    return [{"name": r["name"], "units": round(r["units"] or 0, 1), "revenue": round(r["revenue"] or 0, 2)} for r in rows]
+
+
+def pos_compression_units(start: str, end: str) -> dict:
+    clause, params = _compression_clause("l")
+    with _connect() as conn:
+        r = conn.execute(
+            "SELECT COALESCE(SUM(l.quantity),0) units, COALESCE(SUM(l.total),0) revenue "
+            "FROM lightspeed_sale_lines l JOIN lightspeed_sales s ON s.id = l.sale_id "
+            f"WHERE {clause} AND {_d('s.sale_date')} BETWEEN ? AND ?",
+            (*params, start, end)).fetchone()
+    return {"units": round(r["units"] or 0, 1), "revenue": round(r["revenue"] or 0, 2)}
+
+
+def pos_compression_sales_in_range(start: str, end: str) -> list[dict]:
+    clause, params = _compression_clause("l")
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(
+            "SELECT DISTINCT s.id, s.patient_id, s.sale_date FROM lightspeed_sales s "
+            "JOIN lightspeed_sale_lines l ON l.sale_id = s.id "
+            f"WHERE {clause} AND {_d('s.sale_date')} BETWEEN ? AND ?", (*params, start, end))]
+
+
+def pos_buyer_mix(start: str, end: str) -> dict:
+    """New vs returning buyers in the period: a buyer is 'new' if their first-ever
+    sale falls within the period, else 'returning'."""
+    with _connect() as conn:
+        period = [r["c"] for r in conn.execute(
+            f"SELECT DISTINCT ls_customer_id c FROM lightspeed_sales "
+            f"WHERE {_d()} BETWEEN ? AND ? AND ls_customer_id IS NOT NULL AND ls_customer_id != ''",
+            (start, end))]
+        firsts = {r["c"]: r["f"] for r in conn.execute(
+            "SELECT ls_customer_id c, MIN(substr(sale_date,1,10)) f FROM lightspeed_sales "
+            "WHERE ls_customer_id IS NOT NULL AND ls_customer_id != '' GROUP BY ls_customer_id")}
+    new = sum(1 for c in period if start <= (firsts.get(c) or "") <= end)
+    return {"new": new, "returning": len(period) - new, "total": len(period)}
+
+
 def relink_unmatched_sales() -> int:
     """Attach stored sales that have no patient yet to a patient who now carries
     the matching Lightspeed customer id (e.g. one just auto-created). Returns the

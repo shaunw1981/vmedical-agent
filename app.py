@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.87.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.88.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -4049,6 +4049,102 @@ def insurance_reconcile(request: Request, window: int = 45):
         request, user, rows=rows, gaps=gaps, unlinked=unlinked, window=window,
         total=len(rows), lightspeed_on=config.lightspeed_enabled(),
         flash=request.session.pop("insurance_flash", None)))
+
+
+def _report_range(preset: str) -> tuple[str, str, str]:
+    """Return (start, end, label) ISO dates for a named preset. `end` is today."""
+    today = date.today()
+    end = today.isoformat()
+    p = (preset or "this_month").lower()
+    if p == "last_month":
+        first_this = today.replace(day=1)
+        last_prev = first_this - timedelta(days=1)
+        start = last_prev.replace(day=1).isoformat()
+        end = last_prev.isoformat()
+        label = last_prev.strftime("%B %Y")
+    elif p == "3m":
+        start = (today.replace(day=1) - timedelta(days=62)).replace(day=1).isoformat()
+        label = "Last 3 months"
+    elif p == "6m":
+        start = (today.replace(day=1) - timedelta(days=170)).replace(day=1).isoformat()
+        label = "Last 6 months"
+    elif p == "12m":
+        start = (today.replace(day=1) - timedelta(days=350)).replace(day=1).isoformat()
+        label = "Last 12 months"
+    elif p == "ytd":
+        start = today.replace(month=1, day=1).isoformat()
+        label = f"Year to date ({today.year})"
+    elif p == "all":
+        start = "2000-01-01"
+        label = "All time"
+    else:  # this_month
+        start = today.replace(day=1).isoformat()
+        label = today.strftime("%B %Y")
+        p = "this_month"
+    return start, end, label
+
+
+@app.get("/reports", response_class=HTMLResponse)
+def reports_pos(request: Request, range: str = "this_month", window: int = 45):
+    """Lightspeed POS reporting: revenue, orders, AOV, compression units, buyer
+    mix, claim-capture rate, a 12-month revenue trend and top products."""
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    presets = [("this_month", "This month"), ("last_month", "Last month"),
+               ("3m", "Last 3 months"), ("6m", "Last 6 months"),
+               ("12m", "Last 12 months"), ("ytd", "Year to date"), ("all", "All time")]
+    valid = {k for k, _ in presets}
+    if range not in valid:
+        range = "this_month"
+    start, end, label = _report_range(range)
+    window = max(1, min(365, window))
+
+    summary = db.pos_revenue_summary(start, end)
+    comp = db.pos_compression_units(start, end)
+    mix = db.pos_buyer_mix(start, end)
+    top = db.pos_top_products(start, end, limit=10)
+    monthly = db.pos_monthly_revenue(12)
+    max_month_rev = max((m["revenue"] for m in monthly), default=0) or 1
+
+    # Claim-capture rate: of compression sales matched to a patient in the period,
+    # how many have an insurance claim within `window` days of the sale.
+    claims_by_patient: dict = {}
+    for c in db.list_insurance_claims(limit=100000):
+        if c.get("patient_id") and (c.get("claim_date") or "").strip():
+            claims_by_patient.setdefault(c["patient_id"], []).append(c["claim_date"][:10])
+    comp_sales = db.pos_compression_sales_in_range(start, end)
+    matched_sales = [s for s in comp_sales if s.get("patient_id")]
+    with_claim = 0
+    for s in matched_sales:
+        sdate = (s.get("sale_date") or "")[:10]
+        if not sdate:
+            continue
+        try:
+            sd = date.fromisoformat(sdate)
+        except ValueError:
+            continue
+        for cd in claims_by_patient.get(s["patient_id"], []):
+            try:
+                if abs((date.fromisoformat(cd) - sd).days) <= window:
+                    with_claim += 1
+                    break
+            except ValueError:
+                continue
+    capture = {
+        "compression_sales": len(comp_sales),
+        "matched": len(matched_sales),
+        "unlinked": len(comp_sales) - len(matched_sales),
+        "with_claim": with_claim,
+        "rate": round(100 * with_claim / len(matched_sales), 1) if matched_sales else None,
+    }
+
+    return templates.TemplateResponse("reports.html", _ctx(
+        request, user, app_version=app.version, lightspeed_on=config.lightspeed_enabled(),
+        presets=presets, active_range=range, range_label=label,
+        start=start, end=end, window=window,
+        summary=summary, comp=comp, mix=mix, top=top,
+        monthly=monthly, max_month_rev=max_month_rev, capture=capture))
 
 
 @app.get("/insurance/settings", response_class=HTMLResponse)
