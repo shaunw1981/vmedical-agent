@@ -8,15 +8,6 @@
   <p class="muted" style="margin:.1rem 0 1.1rem">Connect Valley Medical's Lightspeed X-Series
     point-of-sale so client purchase history flows into the patient records.</p>
 
-  {% if not connected %}
-  <div class="banner" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">
-    ⏸️ <b>Paused.</b> Connecting apps/API requires a Lightspeed plan upgrade on the current
-    (Core) plan — clicking Connect currently lands on Lightspeed's "Upgrade your plan" page.
-    The integration is fully built and dormant; once the Lightspeed plan is upgraded to one
-    that allows app connections, Connect will complete and sync can run. Nothing else is needed on our side.
-  </div>
-  {% endif %}
-
   {% if flash %}
   <div class="banner" style="{{ 'background:#dcfce7;border-color:#86efac;color:#166534' if flash.ok else 'background:#fee2e2;border-color:#fca5a5;color:#991b1b' }}">
     {{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
@@ -36,7 +27,7 @@
             onsubmit="return confirm('Disconnect Lightspeed? Stored purchase history stays; syncing stops until reconnected.')">
         <button class="btn ghost" type="submit">Disconnect</button>
       </form>
-    {% elif oauth_configured %}
+    {% elif oauth_configured %}{# oauth set up, awaiting connect #}
       <p style="margin:.2rem 0"><span class="tag new">Not connected</span></p>
       <p class="muted" style="font-size:.9rem;margin:.3rem 0 .8rem">Click connect, approve access in Lightspeed,
         and you'll be returned here. You need to be signed in to the Lightspeed account you want to link.</p>
@@ -49,6 +40,29 @@
 LIGHTSPEED_CLIENT_SECRET=...</pre>
     {% endif %}
   </div>
+
+  {% if connected %}
+  <div class="card" style="max-width:720px">
+    <h2 style="font-size:1.05rem;margin:0 0 .5rem;color:#5E6B51">Sync</h2>
+    {% if sync_job and sync_job.running %}
+      <p style="margin:.2rem 0"><span class="tag new">⏳ Running…</span> started {{ sync_job.started_at }} — refresh to see results.</p>
+    {% elif sync_job and sync_job.error %}
+      <p style="margin:.2rem 0;color:#991b1b">⚠️ Last sync failed: {{ sync_job.error }}</p>
+    {% elif sync_job and sync_job.result %}
+      <p class="muted" style="margin:.2rem 0;font-size:.9rem">Last run: customers seen {{ sync_job.result.customers.seen }}
+        (newly linked {{ sync_job.result.customers.linked }}), sales stored {{ sync_job.result.sales.stored }},
+        total sales on file {{ sync_job.result.total_sales }}.</p>
+    {% endif %}
+    <form method="post" action="/admin/lightspeed/sync" style="display:flex;gap:.5rem;flex-wrap:wrap;margin-top:.4rem">
+      <button class="btn" type="submit">Sync now</button>
+      <button class="btn ghost" type="submit" name="backfill" value="1"
+              onclick="return confirm('Run a full backfill? This re-pulls all customers and sales and can take a while.')">Full backfill</button>
+    </form>
+    <p class="muted" style="font-size:.82rem;margin:.6rem 0 0">“Sync now” pulls what changed since the last run.
+      Install the scheduled job on the Mac (<code>macmini/install-lightspeed-sync.command</code>) to have it
+      run automatically every 30 minutes.</p>
+  </div>
+  {% endif %}
 
   <div class="card" style="max-width:720px">
     <h2 style="font-size:1.05rem;margin:0 0 .4rem;color:#5E6B51">Developer portal setup</h2>

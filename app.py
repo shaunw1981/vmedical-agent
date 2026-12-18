@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.79.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.80.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2833,6 +2833,8 @@ def patient_detail(request: Request, patient_id: int):
              timeline=timeline, documents=documents,
              measurements=_measurements,
              stocking_suggestion=(stockings.suggest(_measurements[-1]) if _measurements else None),
+             patient_purchases=db.list_patient_purchases(patient_id, limit=50),
+             purchase_summary=db.patient_purchase_summary(patient_id),
              garment_profile=_garment_profile(patient),
              insurance_providers=db.list_insurance_providers(),
              patient_claims=db.list_insurance_claims(patient_id=patient_id),
@@ -3502,6 +3504,7 @@ def lightspeed_admin(request: Request):
         sales_count=db.count_lightspeed_sales(),
         unmatched_count=len(db.list_unmatched_sales(limit=100000)),
         sync_state=db.lightspeed_sync_status(),
+        sync_job=_ls_sync,
         flash=request.session.pop("lightspeed_flash", None)))
 
 
@@ -3550,6 +3553,42 @@ def lightspeed_disconnect(request: Request):
         return resp
     db.clear_lightspeed_auth()
     request.session["lightspeed_flash"] = {"ok": True, "msg": "Disconnected from Lightspeed."}
+    return RedirectResponse("/admin/lightspeed", status_code=303)
+
+
+# Tracks a background "Sync now" run so two don't overlap and the admin page can
+# report progress.
+_ls_sync = {"running": False, "result": None, "error": None, "started_at": None}
+
+
+@app.post("/admin/lightspeed/sync")
+def lightspeed_sync_now(request: Request, backfill: str = Form("")):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    if not config.lightspeed_enabled():
+        request.session["lightspeed_flash"] = {"ok": False, "msg": "Connect to Lightspeed first."}
+        return RedirectResponse("/admin/lightspeed", status_code=303)
+    if _ls_sync["running"]:
+        request.session["lightspeed_flash"] = {"ok": False, "msg": "A sync is already running — give it a moment."}
+        return RedirectResponse("/admin/lightspeed", status_code=303)
+    bf = bool(backfill)
+
+    def _job():
+        import threading  # noqa: F401 (kept local; import side-effect only)
+        import sync_lightspeed
+        _ls_sync.update(running=True, error=None, started_at=datetime.now().isoformat(timespec="seconds"))
+        try:
+            _ls_sync["result"] = sync_lightspeed.run_sync(backfill=bf)
+        except Exception as exc:  # noqa: BLE001
+            _ls_sync["error"] = str(exc)
+        finally:
+            _ls_sync["running"] = False
+
+    import threading
+    threading.Thread(target=_job, daemon=True).start()
+    request.session["lightspeed_flash"] = {
+        "ok": True, "msg": ("Full backfill started" if bf else "Sync started") + " — refresh in a moment to see the results."}
     return RedirectResponse("/admin/lightspeed", status_code=303)
 
 

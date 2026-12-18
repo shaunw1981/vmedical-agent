@@ -337,6 +337,33 @@
   </div>
 
   {# ---- Compression-garment measurements (SMF form) ---- #}
+  {% if purchase_summary and purchase_summary.count %}
+  <div class="card" id="purchases">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+      <h2 style="font-size:1.1rem;margin:0;color:#5E6B51">Purchases <span class="muted" style="font-weight:400">· Lightspeed</span></h2>
+      <div class="muted" style="font-size:.85rem">
+        {{ purchase_summary.count }} order{{ 's' if purchase_summary.count != 1 }} ·
+        lifetime ${{ '%.2f'|format(purchase_summary.total) }}{% if purchase_summary.last_date %} · last {{ purchase_summary.last_date }}{% endif %}</div>
+    </div>
+    <div class="pur-list">
+      {% for s in patient_purchases %}
+      <div class="pur">
+        <div class="pur-h">
+          <span class="pur-date">{{ (s.sale_date or '')[:10] or '—' }}</span>
+          {% if s.invoice_number %}<span class="muted">#{{ s.invoice_number }}</span>{% endif %}
+          <span class="pur-total">${{ '%.2f'|format(s.total_price) if s.total_price is not none else '—' }}</span>
+        </div>
+        {% if s.lines %}
+        <div class="pur-items">
+          {% for ln in s.lines %}<span class="pur-item">{{ ln.quantity|int if ln.quantity else 1 }}× {{ ln.product_name or ln.sku or 'Item' }}</span>{% endfor %}
+        </div>
+        {% endif %}
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
   <div class="card" id="measurements">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
       <h2 style="font-size:1.1rem;margin:0;color:#5E6B51">Compression measurements <span class="muted" style="font-weight:400">({{ measurements|length }})</span></h2>
@@ -634,6 +661,14 @@
     .st-size{ font-size:1.15rem; font-weight:800; color:#2f4d34; margin:.1rem 0; }
     .st-meta{ font-size:.74rem; }
     .st-flag{ font-size:.74rem; color:#8a6d1f; margin-top:.25rem; }
+    .pur-list{ margin-top:.6rem; display:flex; flex-direction:column; }
+    .pur{ padding:.5rem 0; border-top:1px solid var(--line); }
+    .pur:first-child{ border-top:0; }
+    .pur-h{ display:flex; align-items:center; gap:.6rem; }
+    .pur-date{ font-weight:700; color:#5E6B51; font-size:.9rem; font-variant-numeric:tabular-nums; }
+    .pur-total{ margin-left:auto; font-weight:700; }
+    .pur-items{ margin-top:.25rem; display:flex; flex-wrap:wrap; gap:.3rem; }
+    .pur-item{ font-size:.78rem; background:#eef1ec; border-radius:6px; padding:.1rem .45rem; color:#4e5944; }
     .mt-profile{ margin:.7rem 0; }
     .mt-profile > summary{ cursor:pointer; font-weight:600; color:#5E6B51; font-size:.92rem; }
     .mt-pgrid{ display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:.6rem; margin-top:.7rem; }

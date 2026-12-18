@@ -2345,6 +2345,16 @@ def list_patient_purchases(patient_id: int, limit: int = 50) -> list[dict]:
     return sales
 
 
+def patient_purchase_summary(patient_id: int) -> dict:
+    """Totals for a patient's Lightspeed purchases: count, lifetime spend, last date."""
+    with _connect() as conn:
+        row = conn.execute(
+            "SELECT COUNT(*) n, COALESCE(SUM(total_price), 0) t, MAX(sale_date) last "
+            "FROM lightspeed_sales WHERE patient_id = ?", (patient_id,)).fetchone()
+    return {"count": row["n"] or 0, "total": round(row["t"] or 0, 2),
+            "last_date": (row["last"] or "")[:10]}
+
+
 def list_unmatched_sales(limit: int = 200) -> list[dict]:
     with _connect() as conn:
         return [dict(r) for r in conn.execute(

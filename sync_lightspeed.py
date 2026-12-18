@@ -120,6 +120,15 @@ def sync_sales(backfill: bool, limit: int = 0) -> dict:
     return stats
 
 
+def run_sync(backfill: bool = False, limit: int = 0) -> dict:
+    """Run a customers + sales sync and return combined stats. Importable so the
+    dashboard's 'Sync now' button and the scheduled job can both call it."""
+    db.init_db()
+    cust = sync_customers(backfill, limit)
+    sales = sync_sales(backfill, limit)
+    return {"customers": cust, "sales": sales, "total_sales": db.count_lightspeed_sales()}
+
+
 def main(argv: list) -> int:
     if not config.lightspeed_enabled():
         print("Lightspeed isn't configured. Set LIGHTSPEED_DOMAIN_PREFIX and "
