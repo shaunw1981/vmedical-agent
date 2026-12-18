@@ -138,7 +138,7 @@
     .mf-sc{ background:#f3f8f3; border:1px solid #cfe0d0; border-radius:8px; padding:.5rem .65rem; }
     .mf-sc b{ display:block; font-size:1.1rem; color:#2f4d34; }
     .mf-sc .br{ font-size:.78rem; font-weight:700; color:#5E6B51; }
-    .mf-sc .mt-s{ font-size:.72rem; color:var(--muted); }
+    .mf-sc .mt-s{ display:block; font-size:.72rem; color:var(--muted); }
     .mf-sc .fl{ font-size:.72rem; color:#8a6d1f; margin-top:.2rem; }
     .mf-toggles{ display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.9rem; }
     .mf-toggle{ display:flex; align-items:center; gap:.6rem; padding:.7rem .8rem; border:1px solid var(--line);
@@ -205,6 +205,7 @@
               html += '<div class="mf-sc"><span class="br">'+esc(r.brand)+' · '+esc(r.garment)+'</span>'
                    +  '<b>'+esc(r.size_label)+(r.width?(' · '+esc(r.width)):'')+(r.length?(' · '+esc(r.length)):'')+'</b>'
                    +  '<span class="mt-s">size set by '+esc((r.driver||'').toLowerCase())+'</span>';
+              if(r.lines && r.lines.length){ html += '<span class="mt-s">Lines: '+esc(r.lines.join(', '))+'</span>'; }
               (r.flags||[]).forEach(function(f){ html += '<div class="fl">⚠ '+esc(f)+'</div>'; });
               html += '</div>';
             });

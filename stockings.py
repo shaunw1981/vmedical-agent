@@ -32,12 +32,41 @@ _BF_KNEE_LONG_OVER = 41      # calf length > 41 cm → long (else short)
 _BF_THIGH_LONG_OVER = 71     # leg length  > 71 cm → long (else short)
 
 # --- Sigvaris medical hosiery (cm), the shared S/M/L/XL bands ----------------
+# These ankle/calf/thigh/hip bands are the ones Sigvaris medical lines share.
+# The circumference numbers are the measurement bands; which *lines* carry each
+# size (and whether a line offers thigh-high) is in SIGVARIS_LINES below.
 _SG_ANKLE = [("S", 18, 21.5), ("M", 21.5, 25.5), ("L", 25.5, 29), ("XL", 29, 36)]
 _SG_CALF = [("S", 28, 39), ("M", 31.5, 45), ("L", 35.5, 51), ("XL", 40.5, 61)]
 _SG_THIGH = [("S", 45.5, 66), ("M", 48, 73), ("L", 52, 84), ("XL", 64, 95)]
 _SG_HIP = [("S", 83, 112.5), ("M", 87, 127), ("L", 98, 150.5), ("XL", 98, 150.5)]
 _SG_KNEE_LONG_OVER = 41      # calf length > 41 cm → long
 _SG_THIGH_LONG_OVER = 72     # leg length  > 72 cm → long
+
+# The specific Sigvaris product lines, what garments they come in, and the
+# largest size each line is made in. (Edit this list to match what the clinic
+# actually stocks — the circumference bands above are shared across lines.)
+SIGVARIS_LINES = [
+    {"name": "Opaque 860", "garments": {"Knee-high", "Thigh-high"}, "max": "XL"},
+    {"name": "Cotton 220 / Wool 240 / Bamboo 260 / FlowTech 432",
+     "garments": {"Knee-high"}, "max": "XL"},
+    {"name": "Soft Opaque 840", "garments": {"Knee-high", "Thigh-high"}, "max": "L"},
+    {"name": "Linen 250 / Microfiber 830", "garments": {"Knee-high"}, "max": "L"},
+    {"name": "Medium Sheer 750 / Sheer 780", "garments": {"Knee-high", "Thigh-high"}, "max": "L"},
+    {"name": "High Tech 412C", "garments": {"Knee-high"}, "max": "XL"},
+]
+
+
+def _sigvaris_lines_for(size: str, garment: str) -> tuple[list[str], list[str]]:
+    """Return (lines that carry this size+garment, lines that top out below it)."""
+    carry, short = [], []
+    for ln in SIGVARIS_LINES:
+        if garment not in ln["garments"]:
+            continue
+        if _RANK[size] <= _RANK[ln["max"]]:
+            carry.append(ln["name"])
+        else:
+            short.append(ln["name"])
+    return carry, short
 
 
 def _num(v) -> Optional[float]:
@@ -148,11 +177,15 @@ def suggest(meas: dict) -> dict:
         size, driver, allp = _max_size(parts)
         if size:
             length = knee_length(_SG_KNEE_LONG_OVER, calf_len)
+            carry, short = _sigvaris_lines_for(size, "Knee-high")
+            fl = _flags(allp)
+            if short:
+                fl.append("Not made in this size by: " + ", ".join(short))
             recs.append({
-                "brand": "Sigvaris", "product": "Medical hosiery", "garment": "Knee-high",
-                "size": size, "size_label": _SIZE_LABEL[size], "width": None,
-                "length": length, "code": _sg_code(size, length),
-                "driver": driver, "flags": _flags(allp)})
+                "brand": "Sigvaris", "product": ", ".join(carry) if carry else "Medical hosiery",
+                "garment": "Knee-high", "size": size, "size_label": _SIZE_LABEL[size],
+                "width": None, "length": length, "code": _sg_code(size, length),
+                "driver": driver, "lines": carry, "flags": fl})
         if thigh:
             tparts = list(parts)
             s, st = _smallest_fit(thigh, _SG_THIGH); tparts.append(("Thigh", s, st))
@@ -161,11 +194,15 @@ def suggest(meas: dict) -> dict:
             tsize, tdriver, tallp = _max_size(tparts)
             if tsize:
                 length = knee_length(_SG_THIGH_LONG_OVER, thigh_len)
+                carry, short = _sigvaris_lines_for(tsize, "Thigh-high")
+                fl = _flags(tallp)
+                if short:
+                    fl.append("Not made in this size by: " + ", ".join(short))
                 recs.append({
-                    "brand": "Sigvaris", "product": "Medical hosiery", "garment": "Thigh-high",
-                    "size": tsize, "size_label": _SIZE_LABEL[tsize], "width": None,
-                    "length": length, "code": _sg_code(tsize, length),
-                    "driver": tdriver, "flags": _flags(tallp)})
+                    "brand": "Sigvaris", "product": ", ".join(carry) if carry else "Medical hosiery",
+                    "garment": "Thigh-high", "size": tsize, "size_label": _SIZE_LABEL[tsize],
+                    "width": None, "length": length, "code": _sg_code(tsize, length),
+                    "driver": tdriver, "lines": carry, "flags": fl})
 
     note = ("Measurements read in cm. Suggestion only — the largest size across "
             "the measured areas is recommended; confirm the fit before dispensing.")

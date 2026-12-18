@@ -355,6 +355,7 @@
           <div class="st-brand">{{ r.brand }} <span class="muted">· {{ r.garment }}</span></div>
           <div class="st-size">{{ r.size_label }}{% if r.width %} · {{ r.width }}{% endif %}{% if r.length %} · {{ r.length }}{% endif %}</div>
           <div class="st-meta muted">size set by {{ r.driver|lower }}</div>
+          {% if r.lines %}<div class="st-meta muted">Lines: {{ r.lines|join(', ') }}</div>{% endif %}
           {% for f in r.flags %}<div class="st-flag">⚠ {{ f }}</div>{% endfor %}
         </div>
         {% endfor %}
