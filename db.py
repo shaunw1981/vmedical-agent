@@ -2710,6 +2710,21 @@ def pos_top_products(start: str, end: str, limit: int = 10) -> list[dict]:
     return [{"name": r["name"], "units": round(r["units"] or 0, 1), "revenue": round(r["revenue"] or 0, 2)} for r in rows]
 
 
+def pos_product_totals(start: str, end: str) -> dict:
+    """All products sold in the range, keyed by lowercased name, for period-over-
+    period comparison. Each value is {name, units, revenue}."""
+    with _connect() as conn:
+        rows = conn.execute(
+            "SELECT l.product_name name, COALESCE(SUM(l.quantity),0) units, "
+            "COALESCE(SUM(l.total),0) revenue FROM lightspeed_sale_lines l "
+            "JOIN lightspeed_sales s ON s.id = l.sale_id "
+            f"WHERE {_d('s.sale_date')} BETWEEN ? AND ? AND l.product_name IS NOT NULL AND l.product_name != '' "
+            "GROUP BY lower(l.product_name)", (start, end)).fetchall()
+    return {(r["name"] or "").lower(): {"name": r["name"],
+            "units": round(r["units"] or 0, 1), "revenue": round(r["revenue"] or 0, 2)}
+            for r in rows}
+
+
 def pos_compression_units(start: str, end: str) -> dict:
     clause, params = _compression_clause("l")
     with _connect() as conn:

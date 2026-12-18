@@ -2,6 +2,12 @@
 {% block title %}Reports · Valley Medical{% endblock %}
 {% block nav %}reports{% endblock %}
 {% block content %}
+  {% macro delta(d) %}
+    {% if d %}
+      <span class="rp-delta {{ d.dir }}">{{ '▲' if d.dir=='up' else ('▼' if d.dir=='down' else '▬') }}
+        {%- if d.pct is not none %} {{ d.pct|abs }}%{% elif d.diff > 0 %} new{% else %} —{% endif %}</span>
+    {% endif %}
+  {% endmacro %}
   <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
     <h1 style="margin:0">POS Reports</h1>
     <span class="muted" style="font-size:.85rem">Lightspeed · {{ range_label }}</span>
@@ -18,26 +24,30 @@
     {% endfor %}
   </div>
 
+  {% if cmp_label %}
+  <p class="muted" style="font-size:.78rem;margin:-.6rem 0 .7rem">Change figures are <b>{{ cmp_label }}</b>.</p>
+  {% endif %}
+
   <div class="rp-kpis">
     <div class="rp-kpi">
       <span class="l">Revenue</span>
       <span class="n">${{ '{:,.2f}'.format(summary.revenue) }}</span>
-      <span class="s">tax ${{ '{:,.2f}'.format(summary.tax) }}</span>
+      <span class="s">tax ${{ '{:,.2f}'.format(summary.tax) }} {{ delta(deltas.revenue) if deltas }}</span>
     </div>
     <div class="rp-kpi">
       <span class="l">Orders</span>
       <span class="n">{{ '{:,}'.format(summary.orders) }}</span>
-      <span class="s">{{ '{:,}'.format(summary.buyers) }} buyers</span>
+      <span class="s">{{ '{:,}'.format(summary.buyers) }} buyers {{ delta(deltas.orders) if deltas }}</span>
     </div>
     <div class="rp-kpi">
       <span class="l">Avg order value</span>
       <span class="n">${{ '{:,.2f}'.format(summary.aov) }}</span>
-      <span class="s">per sale</span>
+      <span class="s">per sale {{ delta(deltas.aov) if deltas }}</span>
     </div>
     <div class="rp-kpi">
       <span class="l">Compression units</span>
       <span class="n">{{ '{:,.0f}'.format(comp.units) }}</span>
-      <span class="s">${{ '{:,.2f}'.format(comp.revenue) }}</span>
+      <span class="s">${{ '{:,.2f}'.format(comp.revenue) }} {{ delta(deltas.comp_units) if deltas }}</span>
     </div>
     <div class="rp-kpi">
       <span class="l">Claim-capture rate</span>
@@ -106,17 +116,27 @@
     <h2 class="rp-h">Top products — {{ range_label }}</h2>
     {% if top %}
     <table class="rp-table">
-      <thead><tr><th>Product</th><th class="r">Units</th><th class="r">Revenue</th></tr></thead>
+      <thead><tr><th>Product</th><th class="r">Units</th><th class="r">Revenue</th>
+        {% if cmp_label %}<th class="r">Change ({{ cmp_label }})</th>{% endif %}</tr></thead>
       <tbody>
       {% for p in top %}
       <tr>
         <td>{{ p.name }}</td>
         <td class="r">{{ '{:,.0f}'.format(p.units) }}</td>
         <td class="r">${{ '{:,.2f}'.format(p.revenue) }}</td>
+        {% if cmp_label %}
+        <td class="r">
+          {% if p.is_new %}<span class="rp-delta up">▲ new</span>
+          {% elif p.rev_delta > 0.005 %}<span class="rp-delta up">▲ +${{ '{:,.2f}'.format(p.rev_delta) }}</span>
+          {% elif p.rev_delta < -0.005 %}<span class="rp-delta down">▼ −${{ '{:,.2f}'.format(p.rev_delta|abs) }}</span>
+          {% else %}<span class="rp-delta flat">▬ —</span>{% endif %}
+        </td>
+        {% endif %}
       </tr>
       {% endfor %}
       </tbody>
     </table>
+    <p class="muted" style="font-size:.72rem;margin:.6rem 0 0">Shows this period's top sellers; a product with no sales this period isn't listed even if it sold last period.</p>
     {% else %}
     <p class="muted">No product sales in this period.</p>
     {% endif %}
@@ -156,5 +176,9 @@
     .rp-table th{ text-align:left; padding:.5rem .55rem; background:#f3f5ef; color:#5E6B51; font-size:.72rem; text-transform:uppercase; letter-spacing:.03em; }
     .rp-table td{ padding:.45rem .55rem; border-top:1px solid #eef1ea; }
     .rp-table .r{ text-align:right; white-space:nowrap; }
+    .rp-delta{ font-size:.72rem; font-weight:700; white-space:nowrap; }
+    .rp-delta.up{ color:#166534; }
+    .rp-delta.down{ color:#b42318; }
+    .rp-delta.flat{ color:var(--muted); }
   </style>
 {% endblock %}

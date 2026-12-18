@@ -4084,6 +4084,46 @@ def _report_range(preset: str) -> tuple[str, str, str]:
     return start, end, label
 
 
+def _report_prev_range(preset: str, start: str, end: str):
+    """The comparable preceding period for a preset, as (start, end) ISO dates, or
+    None when a comparison doesn't apply (all-time)."""
+    s = date.fromisoformat(start)
+    e = date.fromisoformat(end)
+    p = (preset or "").lower()
+    if p == "all":
+        return None
+    if p == "this_month":
+        # month-to-date vs the same number of days into the previous month
+        prev_first = (s - timedelta(days=1)).replace(day=1)
+        prev_last = s - timedelta(days=1)
+        cand = prev_first + timedelta(days=(e - s).days)
+        return prev_first.isoformat(), min(cand, prev_last).isoformat()
+    if p == "last_month":
+        # the full calendar month before last month
+        prev_last = s - timedelta(days=1)
+        return prev_last.replace(day=1).isoformat(), prev_last.isoformat()
+    if p == "ytd":
+        # the same span one year earlier (year over year)
+        try:
+            return s.replace(year=s.year - 1).isoformat(), e.replace(year=e.year - 1).isoformat()
+        except ValueError:  # Feb 29
+            return s.replace(year=s.year - 1).isoformat(), e.replace(day=28, year=e.year - 1).isoformat()
+    # 3m / 6m / 12m: the equal-length window immediately before `start`
+    length = (e - s).days
+    pend = s - timedelta(days=1)
+    return (pend - timedelta(days=length)).isoformat(), pend.isoformat()
+
+
+def _delta(cur, prev):
+    """A change descriptor from prev -> cur for display, or None if no previous."""
+    if prev is None:
+        return None
+    diff = round(cur - prev, 2)
+    pct = round(100 * diff / prev, 1) if prev else None
+    return {"prev": prev, "diff": diff, "pct": pct,
+            "dir": "up" if diff > 0.005 else ("down" if diff < -0.005 else "flat")}
+
+
 @app.get("/reports", response_class=HTMLResponse)
 def reports_pos(request: Request, range: str = "this_month", window: int = 45):
     """Lightspeed POS reporting: revenue, orders, AOV, compression units, buyer
@@ -4106,6 +4146,32 @@ def reports_pos(request: Request, range: str = "this_month", window: int = 45):
     top = db.pos_top_products(start, end, limit=10)
     monthly = db.pos_monthly_revenue(12)
     max_month_rev = max((m["revenue"] for m in monthly), default=0) or 1
+
+    # Period-over-period comparison (vs the previous comparable period).
+    prev = _report_prev_range(range, start, end)
+    deltas, prev_products, cmp_label = None, {}, None
+    if prev:
+        pstart, pend = prev
+        prev_summary = db.pos_revenue_summary(pstart, pend)
+        prev_comp = db.pos_compression_units(pstart, pend)
+        prev_products = db.pos_product_totals(pstart, pend)
+        cmp_label = ("vs previous month" if range in ("this_month", "last_month")
+                     else "vs last year" if range == "ytd" else "vs previous period")
+        deltas = {
+            "revenue": _delta(summary["revenue"], prev_summary["revenue"]),
+            "orders": _delta(summary["orders"], prev_summary["orders"]),
+            "aov": _delta(summary["aov"], prev_summary["aov"]),
+            "comp_units": _delta(comp["units"], prev_comp["units"]),
+            "comp_revenue": _delta(comp["revenue"], prev_comp["revenue"]),
+        }
+    # Attach each top product's change vs the previous period.
+    for pr in top:
+        pv = prev_products.get((pr["name"] or "").lower())
+        pr["prev_revenue"] = pv["revenue"] if pv else 0.0
+        pr["prev_units"] = pv["units"] if pv else 0.0
+        pr["rev_delta"] = round(pr["revenue"] - pr["prev_revenue"], 2)
+        pr["unit_delta"] = round(pr["units"] - pr["prev_units"], 1)
+        pr["is_new"] = (pv is None)
 
     # Claim-capture rate: of compression sales matched to a patient in the period,
     # how many have an insurance claim within `window` days of the sale.
@@ -4144,7 +4210,8 @@ def reports_pos(request: Request, range: str = "this_month", window: int = 45):
         presets=presets, active_range=range, range_label=label,
         start=start, end=end, window=window,
         summary=summary, comp=comp, mix=mix, top=top,
-        monthly=monthly, max_month_rev=max_month_rev, capture=capture))
+        monthly=monthly, max_month_rev=max_month_rev, capture=capture,
+        deltas=deltas, cmp_label=cmp_label))
 
 
 @app.get("/insurance/settings", response_class=HTMLResponse)
