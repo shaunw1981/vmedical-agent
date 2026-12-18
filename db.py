@@ -528,6 +528,27 @@ def init_db() -> None:
                 created_by  TEXT
             );
 
+            -- Compression-garment orders (replaces the manual per-clinic
+            -- spreadsheet). One row per garment line, like the sheet.
+            CREATE TABLE IF NOT EXISTS orders (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at    TEXT NOT NULL,
+                updated_at    TEXT NOT NULL,
+                location      TEXT NOT NULL DEFAULT 'Kentville',  -- Kentville|Summerside
+                supplier      TEXT,                               -- Bauerfeind|Sigvaris|…
+                order_ref     TEXT,                               -- the clinic's order #
+                patient_id    INTEGER,                            -- linked record, if any
+                patient_name  TEXT,                               -- as entered (kept if unmatched)
+                stocking_code TEXT,                               -- product / garment code
+                quantity      TEXT,                               -- '1', '2', free text
+                order_date    TEXT,                               -- 'YYYY-MM-DD'
+                status        TEXT NOT NULL DEFAULT 'Pending',    -- Pending|Ordered|Awaiting pickup|Completed
+                notes         TEXT,
+                measurement_id INTEGER,                           -- fitting that created it, if any
+                created_by    TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_orders_status ON orders (status);
+
             -- Document / file attachments on a patient. Files live on disk;
             -- this table records metadata + the local path.
             CREATE TABLE IF NOT EXISTS patient_documents (
@@ -2252,6 +2273,93 @@ def update_calendar_block(block_id: int, start_date: str, end_date: str,
 def delete_calendar_block(block_id: int) -> None:
     with _connect() as conn:
         conn.execute("DELETE FROM calendar_blocks WHERE id = ?", (block_id,))
+
+
+# --- Compression-garment orders ---------------------------------------------
+_ORDER_FIELDS = ("location", "supplier", "order_ref", "patient_id", "patient_name",
+                 "stocking_code", "quantity", "order_date", "status", "notes",
+                 "measurement_id")
+
+
+def _clean_order(fields: dict) -> dict:
+    out = {}
+    for k in _ORDER_FIELDS:
+        if k not in fields:
+            continue
+        v = fields[k]
+        if k in ("patient_id", "measurement_id"):
+            v = int(v) if str(v or "").strip().isdigit() else None
+        elif isinstance(v, str):
+            v = v.strip()
+        out[k] = v
+    return out
+
+
+def add_order(created_by: str = "", **fields) -> int:
+    vals = _clean_order(fields)
+    vals.setdefault("status", "Pending")
+    vals.setdefault("location", "Kentville")
+    now = datetime.now().isoformat(timespec="seconds")
+    cols = list(vals.keys())
+    with _connect() as conn:
+        cur = conn.execute(
+            f"INSERT INTO orders (created_at, updated_at, created_by, {', '.join(cols)}) "
+            f"VALUES (?, ?, ?, {', '.join('?' for _ in cols)})",
+            (now, now, created_by, *[vals[c] for c in cols]))
+        return int(cur.lastrowid)
+
+
+def update_order(order_id: int, **fields) -> None:
+    vals = _clean_order(fields)
+    if not vals:
+        return
+    cols = ", ".join(f"{k} = ?" for k in vals)
+    with _connect() as conn:
+        conn.execute(f"UPDATE orders SET {cols}, updated_at = ? WHERE id = ?",
+                     (*vals.values(), datetime.now().isoformat(timespec="seconds"), order_id))
+
+
+def get_order(order_id: int) -> Optional[dict]:
+    with _connect() as conn:
+        row = conn.execute("SELECT * FROM orders WHERE id = ?", (order_id,)).fetchone()
+        return dict(row) if row else None
+
+
+def delete_order(order_id: int) -> None:
+    with _connect() as conn:
+        conn.execute("DELETE FROM orders WHERE id = ?", (order_id,))
+
+
+def list_orders(location: str = "", status: str = "", q: str = "",
+                patient_id: Optional[int] = None, limit: int = 2000) -> list[dict]:
+    where, params = [], []
+    if location:
+        where.append("location = ?"); params.append(location)
+    if status:
+        where.append("status = ?"); params.append(status)
+    if patient_id:
+        where.append("patient_id = ?"); params.append(patient_id)
+    if q:
+        where.append("(patient_name LIKE ? OR stocking_code LIKE ? OR order_ref LIKE ? OR notes LIKE ?)")
+        params += [f"%{q}%"] * 4
+    sql = "SELECT * FROM orders"
+    if where:
+        sql += " WHERE " + " AND ".join(where)
+    # Pending/active first, newest within; completed sink to the bottom.
+    sql += (" ORDER BY CASE status WHEN 'Pending' THEN 0 WHEN 'Ordered' THEN 1 "
+            "WHEN 'Awaiting pickup' THEN 2 ELSE 3 END, (order_date IS NULL), order_date DESC, id DESC LIMIT ?")
+    params.append(limit)
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params)]
+
+
+def order_status_counts(location: str = "") -> dict:
+    where = "WHERE location = ?" if location else ""
+    params = (location,) if location else ()
+    with _connect() as conn:
+        rows = conn.execute(
+            f"SELECT status, COUNT(*) n FROM orders {where} GROUP BY status", params).fetchall()
+    return {r["status"]: r["n"] for r in rows}
 
 
 # --- System-wide announcements ----------------------------------------------

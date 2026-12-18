@@ -50,6 +50,7 @@
     {% endif %}
     {% if can(user.role, 'manage_patients') %}
     <a class="nav-link {{ 'active' if nav_current == 'insurance' }}" href="/insurance">Insurance</a>
+    <a class="nav-link {{ 'active' if nav_current == 'orders' }}" href="/orders">Orders</a>
     {% endif %}
     {% if can(user.role, 'use_calendar') %}
     <a class="nav-link {{ 'active' if nav_current == 'calendar' }}" href="/calendar">Calendar</a>

@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.83.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.84.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -3178,7 +3178,8 @@ def patient_measurement_new(request: Request, patient_id: int):
     return templates.TemplateResponse("measurement_form.html", _ctx(
         request, user, patient=patient, label=_patient_label(patient),
         m=None, today=date.today().isoformat(),
-        providers=db.list_insurance_providers()))
+        providers=db.list_insurance_providers(),
+        order_locations=ORDER_LOCATIONS, order_suppliers=ORDER_SUPPLIERS))
 
 
 @app.get("/patients/{patient_id}/measurements/print", response_class=HTMLResponse)
@@ -3235,8 +3236,28 @@ async def patient_measurement_create(request: Request, patient_id: int):
     data = {k: form.get(k) for k in db._MEASUREMENT_FIELDS}
     mid = db.add_patient_measurement(patient_id, created_by=user["email"], **data)
     msg = _maybe_log_fitting_claim(request, patient_id, mid, form, user)
+    msg += _maybe_create_order(request, patient_id, mid, form, user)
     request.session["patients_flash"] = {"ok": True, "msg": "Measurements added." + msg}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
+
+
+def _maybe_create_order(request, patient_id, measurement_id, form, user) -> str:
+    """If the fitting asked to create a compression order, add a Pending order
+    linked to this fitting. Returns a short suffix for the flash message."""
+    if not form.get("order_make"):
+        return ""
+    patient = db.get_patient(patient_id) or {}
+    name = f"{patient.get('first_name','')} {patient.get('last_name','')}".strip()
+    db.add_order(
+        created_by=user["email"], patient_id=patient_id, patient_name=name,
+        location=form.get("order_location") or "Kentville",
+        supplier=form.get("order_supplier") or "",
+        order_ref=form.get("order_ref_no") or "",
+        stocking_code=form.get("order_code") or form.get("model_fitted") or "",
+        quantity=form.get("order_qty") or "1",
+        order_date=form.get("measure_date") or "",
+        status="Pending", measurement_id=measurement_id)
+    return " Order created (Pending)."
 
 
 def _maybe_log_fitting_claim(request, patient_id, measurement_id, form, user) -> str:
@@ -3312,6 +3333,76 @@ async def patient_garment_profile_save(request: Request, patient_id: int):
     db.set_garment_profile(patient_id, json.dumps(data))
     request.session["patients_flash"] = {"ok": True, "msg": "Insurance & billing details saved."}
     return RedirectResponse(f"/patients/{patient_id}#measurements", status_code=303)
+
+
+# --- Compression-garment orders ---------------------------------------------
+ORDER_STATUSES = ["Pending", "Ordered", "Awaiting pickup", "Completed"]
+ORDER_LOCATIONS = ["Kentville", "Summerside"]
+ORDER_SUPPLIERS = ["Bauerfeind", "Sigvaris", "Other"]
+_ORDER_EDITABLE = ("location", "supplier", "order_ref", "patient_name", "stocking_code",
+                   "quantity", "order_date", "status", "notes")
+
+
+@app.get("/orders", response_class=HTMLResponse)
+def orders_list(request: Request, location: str = "", status: str = "", q: str = ""):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    orders = db.list_orders(location=location, status=status, q=q)
+    return templates.TemplateResponse("orders.html", _ctx(
+        request, user, orders=orders, counts=db.order_status_counts(location),
+        f_location=location, f_status=status, f_q=q,
+        statuses=ORDER_STATUSES, locations=ORDER_LOCATIONS, suppliers=ORDER_SUPPLIERS,
+        today=date.today().isoformat(), flash=request.session.pop("orders_flash", None)))
+
+
+@app.post("/orders/new")
+async def orders_new(request: Request):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    name = (form.get("patient_name") or "").strip()
+    if not name and not (form.get("patient_id") or "").strip():
+        request.session["orders_flash"] = {"ok": False, "msg": "Enter a patient name."}
+        return RedirectResponse("/orders", status_code=303)
+    fields = {k: form.get(k) for k in _ORDER_EDITABLE}
+    fields["patient_id"] = form.get("patient_id")
+    fields["status"] = form.get("status") or "Pending"
+    fields["location"] = form.get("location") or "Kentville"
+    db.add_order(created_by=user["email"], **fields)
+    request.session["orders_flash"] = {"ok": True, "msg": "Order added."}
+    return RedirectResponse(_orders_back(form), status_code=303)
+
+
+@app.post("/orders/{oid:int}")
+async def orders_update(request: Request, oid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    if not db.get_order(oid):
+        return JSONResponse({"error": "unknown order"}, status_code=404)
+    form = await request.form()
+    fields = {k: form.get(k) for k in _ORDER_EDITABLE if k in form}
+    db.update_order(oid, **fields)
+    request.session["orders_flash"] = {"ok": True, "msg": "Order updated."}
+    return RedirectResponse(_orders_back(form), status_code=303)
+
+
+@app.post("/orders/{oid:int}/delete")
+async def orders_delete(request: Request, oid: int):
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    form = await request.form()
+    db.delete_order(oid)
+    request.session["orders_flash"] = {"ok": True, "msg": "Order removed."}
+    return RedirectResponse(_orders_back(form), status_code=303)
+
+
+def _orders_back(form) -> str:
+    back = form.get("back") or "/orders"
+    return back if back.startswith("/orders") else "/orders"
 
 
 # --- Big Ass Calendar (full-year wall planner) ------------------------------

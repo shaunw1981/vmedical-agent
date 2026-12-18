@@ -102,6 +102,24 @@
       </div>
       <p class="muted" style="font-size:.8rem;margin:.5rem 0 0">This adds the claim to the Insurance register so you don't have to re-enter it there.</p>
     </div>
+
+    <div class="card mf-card">
+      <h2 class="mf-h2">Compression order</h2>
+      <label class="mf-check" style="margin-bottom:.4rem">
+        <input type="checkbox" name="order_make" value="1" id="order_make" checked> Create a compression order for this fitting</label>
+      <div class="mf-grid" id="order_fields">
+        <label class="mf-field"><span>Location</span>
+          <select name="order_location">
+            {% for l in order_locations %}<option>{{ l }}</option>{% endfor %}
+          </select></label>
+        <label class="mf-field"><span>Supplier</span>
+          <select name="order_supplier"><option value="">—</option>{% for s in order_suppliers %}<option>{{ s }}</option>{% endfor %}</select></label>
+        <label class="mf-field"><span>Order #</span><input type="text" name="order_ref_no"></label>
+        <label class="mf-field"><span>Stocking code</span><input type="text" name="order_code" placeholder="defaults to Model # Fitted"></label>
+        <label class="mf-field"><span>Qty</span><input type="text" name="order_qty" value="1"></label>
+      </div>
+      <p class="muted" style="font-size:.8rem;margin:.5rem 0 0">The order starts as <b>Pending</b> on the Orders page.</p>
+    </div>
     {% endif %}
 
     <div class="card mf-card">

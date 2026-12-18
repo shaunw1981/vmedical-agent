@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% block title %}Orders · Valley Medical{% endblock %}
+{% block nav %}orders{% endblock %}
+{% block content %}
+  {% set qs = [] %}
+  {% if f_location %}{% set _ = qs.append('location=' + f_location|urlencode) %}{% endif %}
+  {% if f_status %}{% set _ = qs.append('status=' + f_status|urlencode) %}{% endif %}
+  {% if f_q %}{% set _ = qs.append('q=' + f_q|urlencode) %}{% endif %}
+  {% set back = '/orders' + ('?' + qs|join('&') if qs else '') %}
+
+  <div class="page-head">
+    <h1 style="margin:0">Orders</h1>
+    <p class="muted" style="margin:.2rem 0 0">Compression stocking &amp; sock orders. New fittings land here as
+      <b>Pending</b>; move them to Ordered → Awaiting pickup → Completed.</p>
+  </div>
+
+  {% if flash %}
+  <div class="banner {{ 'ok' if flash.ok }}">{{ '✓' if flash.ok else '⚠️' }} {{ flash.msg }}</div>
+  {% endif %}
+
+  <div class="od-tiles">
+    {% for s in statuses %}
+    <a class="od-tile st-{{ s|replace(' ','-')|lower }} {{ 'on' if f_status==s }}"
+       href="/orders?status={{ s|urlencode }}{% if f_location %}&location={{ f_location|urlencode }}{% endif %}">
+      <span class="n">{{ counts.get(s, 0) }}</span><span class="l">{{ s }}</span></a>
+    {% endfor %}
+  </div>
+
+  {# ---- Add an order ---- #}
+  <details class="od-add" {% if not orders %}open{% endif %}>
+    <summary class="btn secondary" style="margin:.8rem 0 .2rem">+ Add order</summary>
+    <form method="post" action="/orders/new" class="od-form card">
+      <input type="hidden" name="back" value="{{ back }}">
+      <label><span>Location</span>
+        <select name="location">{% for l in locations %}<option value="{{ l }}" {{ 'selected' if l==f_location }}>{{ l }}</option>{% endfor %}</select></label>
+      <label><span>Supplier</span>
+        <select name="supplier"><option value="">—</option>{% for s in suppliers %}<option>{{ s }}</option>{% endfor %}</select></label>
+      <label><span>Order #</span><input type="text" name="order_ref"></label>
+      <label><span>Patient name</span><input type="text" name="patient_name" required></label>
+      <label><span>Stocking code</span><input type="text" name="stocking_code"></label>
+      <label><span>Qty</span><input type="text" name="quantity" value="1" style="max-width:70px"></label>
+      <label><span>Order date</span><input type="date" name="order_date"></label>
+      <label><span>Status</span>
+        <select name="status">{% for s in statuses %}<option>{{ s }}</option>{% endfor %}</select></label>
+      <label class="od-wide"><span>Notes &amp; specifications</span><input type="text" name="notes"></label>
+      <div class="od-wide"><button class="btn" type="submit">Add order</button></div>
+    </form>
+  </details>
+
+  {# ---- Filters ---- #}
+  <form method="get" action="/orders" class="od-filters">
+    <select name="location" onchange="this.form.submit()">
+      <option value="">All locations</option>
+      {% for l in locations %}<option value="{{ l }}" {{ 'selected' if f_location==l }}>{{ l }}</option>{% endfor %}
+    </select>
+    <select name="status" onchange="this.form.submit()">
+      <option value="">All statuses</option>
+      {% for s in statuses %}<option value="{{ s }}" {{ 'selected' if f_status==s }}>{{ s }}</option>{% endfor %}
+    </select>
+    <input type="search" name="q" value="{{ f_q }}" placeholder="Search patient, code, order #, notes…">
+    <button class="btn ghost" type="submit">Filter</button>
+    {% if f_location or f_status or f_q %}<a class="btn ghost" href="/orders">Clear</a>{% endif %}
+  </form>
+
+  {% if orders %}
+  <div class="od-wrap">
+    <table class="od-table">
+      <thead><tr>
+        <th>Location</th><th>Supplier</th><th>Order #</th><th>Patient</th><th>Code</th><th>Qty</th>
+        <th>Order date</th><th>Status</th><th>Notes</th><th></th>
+      </tr></thead>
+      <tbody>
+      {% for o in orders %}
+      <tr class="st-row-{{ o.status|replace(' ','-')|lower }}">
+        <td><select form="of-{{ o.id }}" name="location" class="sm">{% for l in locations %}<option {{ 'selected' if o.location==l }}>{{ l }}</option>{% endfor %}</select></td>
+        <td><select form="of-{{ o.id }}" name="supplier" class="sm"><option value="" {{ 'selected' if not o.supplier }}>—</option>
+          {% for s in suppliers %}<option {{ 'selected' if o.supplier==s }}>{{ s }}</option>{% endfor %}
+          {% if o.supplier and o.supplier not in suppliers %}<option selected>{{ o.supplier }}</option>{% endif %}</select></td>
+        <td><input form="of-{{ o.id }}" type="text" name="order_ref" value="{{ o.order_ref or '' }}" class="ref"></td>
+        <td class="nowrap">
+          {% if o.patient_id %}<a href="/patients/{{ o.patient_id }}">{{ o.patient_name or '—' }}</a>
+          {% else %}<input form="of-{{ o.id }}" type="text" name="patient_name" value="{{ o.patient_name or '' }}" class="pn">{% endif %}</td>
+        <td><input form="of-{{ o.id }}" type="text" name="stocking_code" value="{{ o.stocking_code or '' }}" class="code"></td>
+        <td><input form="of-{{ o.id }}" type="text" name="quantity" value="{{ o.quantity or '' }}" class="qty"></td>
+        <td><input form="of-{{ o.id }}" type="date" name="order_date" value="{{ (o.order_date or '')[:10] }}" class="dt"></td>
+        <td><select form="of-{{ o.id }}" name="status" class="st st-{{ o.status|replace(' ','-')|lower }}">
+          {% for s in statuses %}<option {{ 'selected' if o.status==s }}>{{ s }}</option>{% endfor %}</select></td>
+        <td><input form="of-{{ o.id }}" type="text" name="notes" value="{{ o.notes or '' }}" class="note"></td>
+        <td class="nowrap">
+          <button class="btn secondary sm" type="submit" form="of-{{ o.id }}">Save</button>
+          <button class="linkbtn" type="submit" form="od-{{ o.id }}" title="Remove">🗑</button>
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% for o in orders %}
+  <form id="of-{{ o.id }}" method="post" action="/orders/{{ o.id }}" hidden><input type="hidden" name="back" value="{{ back }}"></form>
+  <form id="od-{{ o.id }}" method="post" action="/orders/{{ o.id }}/delete" hidden
+        onsubmit="return confirm('Remove this order line?')"><input type="hidden" name="back" value="{{ back }}"></form>
+  {% endfor %}
+  <p class="muted" style="font-size:.8rem;margin:.6rem 0 0">Change any field inline, then press <b>Save</b> on that row.</p>
+  {% else %}
+  <p class="muted" style="margin:1.2rem 0">No orders{{ ' match the filters' if (f_location or f_status or f_q) else ' yet' }}. Add one above, or they appear here when a fitting is committed.</p>
+  {% endif %}
+
+  <style>
+    .od-tiles{ display:grid; grid-template-columns:repeat(auto-fit,minmax(120px,1fr)); gap:.6rem; }
+    .od-tile{ border:1px solid var(--line); border-radius:10px; padding:.6rem .8rem; background:var(--surface,#fff);
+      display:flex; flex-direction:column; text-decoration:none; color:inherit; }
+    .od-tile.on{ outline:2px solid var(--brand,#7c8a73); }
+    .od-tile .n{ font-size:1.5rem; font-weight:800; color:#5E6B51; }
+    .od-tile .l{ font-size:.76rem; color:var(--muted); }
+    .od-form{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.6rem; margin-top:.4rem; }
+    .od-form label{ display:flex; flex-direction:column; gap:.25rem; font-size:.8rem; color:var(--muted); }
+    .od-form input, .od-form select{ padding:.5rem .6rem; border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; font-size:.95rem; }
+    .od-wide{ grid-column:1/-1; }
+    .od-add > summary{ list-style:none; display:inline-block; cursor:pointer; }
+    .od-add > summary::-webkit-details-marker{ display:none; }
+    .od-filters{ display:flex; gap:.5rem; flex-wrap:wrap; margin:1rem 0 .6rem; }
+    .od-filters select, .od-filters input{ padding:.5rem .7rem; border:1px solid var(--line); border-radius:8px; background:var(--surface,#fff); color:inherit; }
+    .od-filters input[type=search]{ flex:1; min-width:180px; }
+    .od-wrap{ overflow:auto; }
+    .od-table{ border-collapse:collapse; width:100%; font-size:.86rem; min-width:1000px; }
+    .od-table th{ text-align:left; padding:.5rem .5rem; background:#f3f5ef; color:#5E6B51; font-size:.72rem; text-transform:uppercase; letter-spacing:.03em; }
+    .od-table td{ padding:.35rem .45rem; border-top:1px solid #eef1ea; vertical-align:middle; }
+    .od-table input, .od-table select{ border:1px solid var(--line); border-radius:7px; padding:.3rem .35rem; font-size:.84rem; background:var(--surface,#fff); color:inherit; }
+    .od-table .ref{ width:92px; } .od-table .code{ width:150px; } .od-table .qty{ width:48px; }
+    .od-table .dt{ width:130px; } .od-table .note{ width:200px; } .od-table .pn{ width:130px; }
+    .od-table .nowrap{ white-space:nowrap; }
+    .od-table select.st{ font-weight:700; }
+    .od-table select.st.st-pending{ color:#8a6d1f; } .od-table select.st.st-ordered{ color:#1d4ed8; }
+    .od-table select.st.st-awaiting-pickup{ color:#b45309; } .od-table select.st.st-completed{ color:#166534; }
+    .od-table tr.st-row-completed td{ background:#f6faf6; }
+    .od-table tr.st-row-awaiting-pickup td{ background:#fffbeb; }
+    .btn.sm{ padding:.3rem .55rem; font-size:.8rem; }
+    .linkbtn{ background:none; border:0; cursor:pointer; font-size:1rem; }
+  </style>
+{% endblock %}
