@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Reconcile POS sales · Valley Medical{% endblock %}
+{% block nav %}insurance{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Reconcile POS sales</h1>
+    <a class="btn ghost" href="/insurance">‹ Insurance</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">Compression-garment sales from Lightspeed, checked against logged
+    insurance claims. A <b>gap</b> is a sale with no claim within ±{{ window }} days — a possible missed claim.</p>
+
+  {% if not lightspeed_on %}
+  <div class="banner" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">Lightspeed isn't connected, so there are no POS sales to reconcile yet.</div>
+  {% endif %}
+
+  <div class="rc-tiles">
+    <div class="rc-tile warn"><span class="n">{{ gaps }}</span><span class="l">possible missed claims</span></div>
+    <div class="rc-tile"><span class="n">{{ unlinked }}</span><span class="l">sales not linked to a patient</span></div>
+    <div class="rc-tile"><span class="n">{{ total }}</span><span class="l">compression sales checked</span></div>
+  </div>
+
+  <form method="get" action="/insurance/reconcile" style="margin:.8rem 0;display:flex;gap:.5rem;align-items:center">
+    <label class="muted" style="font-size:.85rem">Claim window ±
+      <input type="number" name="window" value="{{ window }}" min="1" max="365" style="width:70px;padding:.4rem .5rem;border:1px solid var(--line);border-radius:7px"> days</label>
+    <button class="btn ghost" type="submit">Apply</button>
+  </form>
+
+  {% if rows %}
+  <div class="card" style="padding:0;overflow:auto">
+    <table class="rc-table">
+      <thead><tr><th>Sale date</th><th>Patient</th><th>Invoice</th><th>Total</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      <tr class="{{ 'gap' if r.status=='gap' }}">
+        <td class="nowrap">{{ r.sale_date or '—' }}</td>
+        <td>{% if r.patient %}<a href="/patients/{{ r.patient.id }}#purchases">{{ (r.patient.last_name ~ ', ' ~ r.patient.first_name)|trim(', ') }}</a>{% else %}<span class="muted">—</span>{% endif %}</td>
+        <td>{% if r.sale.invoice_number %}#{{ r.sale.invoice_number }}{% endif %}</td>
+        <td class="nowrap">{{ '$%.2f'|format(r.sale.total_price) if r.sale.total_price is not none else '—' }}</td>
+        <td>
+          {% if r.status=='gap' %}<span class="rc-badge gap">⚠ No claim found</span>
+          {% elif r.status=='unlinked' %}<span class="rc-badge mut">Link patient first</span>
+          {% else %}<span class="rc-badge ok">✓ Claim {{ r.matched_claim }}</span>{% endif %}
+        </td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% elif lightspeed_on %}
+  <p class="muted" style="margin:1rem 0">No compression-garment sales found yet. Run a sync, or check the compression keywords.</p>
+  {% endif %}
+
+  <style>
+    .rc-tiles{ display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:.7rem; }
+    .rc-tile{ border:1px solid var(--line); border-radius:10px; padding:.7rem .9rem; background:var(--surface,#fff); display:flex; flex-direction:column; }
+    .rc-tile.warn{ border-color:#fca5a5; background:#fff5f5; }
+    .rc-tile .n{ font-size:1.6rem; font-weight:800; color:#5E6B51; }
+    .rc-tile.warn .n{ color:#b42318; }
+    .rc-tile .l{ font-size:.78rem; color:var(--muted); }
+    .rc-table{ border-collapse:collapse; width:100%; font-size:.9rem; min-width:620px; }
+    .rc-table th{ text-align:left; padding:.55rem .6rem; background:#f3f5ef; color:#5E6B51; font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; }
+    .rc-table td{ padding:.45rem .6rem; border-top:1px solid #eef1ea; }
+    .rc-table tr.gap td{ background:#fff5f5; }
+    .rc-table .nowrap{ white-space:nowrap; }
+    .rc-badge{ font-size:.76rem; font-weight:700; padding:.1rem .5rem; border-radius:999px; }
+    .rc-badge.gap{ background:#fee2e2; color:#991b1b; }
+    .rc-badge.ok{ background:#dcfce7; color:#166534; }
+    .rc-badge.mut{ background:#eef1ec; color:#5b6552; }
+  </style>
+{% endblock %}

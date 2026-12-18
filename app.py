@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.80.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.81.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -2739,6 +2739,35 @@ def patients_merge(request: Request, keep_id: int = Form(...),
     return RedirectResponse("/patients/duplicates", status_code=303)
 
 
+# Registered before /patients/{patient_id} so "recall" isn't read as an id.
+@app.get("/patients/recall", response_class=HTMLResponse)
+def patients_recall(request: Request, months: int = 6):
+    """Patients whose last compression-stocking purchase was N+ months ago —
+    a replacement / recall worklist."""
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    months = max(1, min(60, months))
+    cutoff = (date.today() - timedelta(days=round(months * 30.44))).isoformat()
+    rows = []
+    for r in db.compression_last_purchase_by_patient():
+        last = (r.get("last_date") or "")[:10]
+        if not last or last >= cutoff:
+            continue
+        p = db.get_patient(r["patient_id"])
+        if not p or not p.get("active"):
+            continue
+        try:
+            days = (date.today() - date.fromisoformat(last)).days
+        except ValueError:
+            days = None
+        rows.append({"patient": p, "last_date": last, "orders": r.get("orders"),
+                     "months_since": round(days / 30.44) if days is not None else None})
+    rows.sort(key=lambda x: x["last_date"])   # oldest (most overdue) first
+    return templates.TemplateResponse("patients_recall.html", _ctx(
+        request, user, rows=rows, months=months, lightspeed_on=config.lightspeed_enabled()))
+
+
 @app.get("/patients/{patient_id}", response_class=HTMLResponse)
 def patient_detail(request: Request, patient_id: int):
     user, resp = _guard(request, "manage_patients")
@@ -3590,6 +3619,49 @@ def lightspeed_sync_now(request: Request, backfill: str = Form("")):
     request.session["lightspeed_flash"] = {
         "ok": True, "msg": ("Full backfill started" if bf else "Sync started") + " — refresh in a moment to see the results."}
     return RedirectResponse("/admin/lightspeed", status_code=303)
+
+
+@app.get("/insurance/reconcile", response_class=HTMLResponse)
+def insurance_reconcile(request: Request, window: int = 45):
+    """Compression-garment POS sales checked against logged insurance claims, so
+    staff can catch sales that were never billed/claimed."""
+    user, resp = _guard(request, "manage_patients")
+    if resp:
+        return resp
+    window = max(1, min(365, window))
+    # Claim dates per patient (once), to check each sale against.
+    claims_by_patient: dict = {}
+    for c in db.list_insurance_claims(limit=100000):
+        if c.get("patient_id") and (c.get("claim_date") or "").strip():
+            claims_by_patient.setdefault(c["patient_id"], []).append(c["claim_date"][:10])
+    sales = db.list_compression_sales(matched_only=False)
+    rows, gaps, unlinked = [], 0, 0
+    for s in sales:
+        pid = s.get("patient_id")
+        sdate = (s.get("sale_date") or "")[:10]
+        row = {"sale": s, "patient": db.get_patient(pid) if pid else None,
+               "sale_date": sdate, "status": "ok", "matched_claim": None}
+        if not pid:
+            row["status"] = "unlinked"; unlinked += 1
+        else:
+            near = None
+            if sdate:
+                sd = date.fromisoformat(sdate)
+                for cd in claims_by_patient.get(pid, []):
+                    try:
+                        if abs((date.fromisoformat(cd) - sd).days) <= window:
+                            near = cd; break
+                    except ValueError:
+                        continue
+            if near:
+                row["matched_claim"] = near
+            else:
+                row["status"] = "gap"; gaps += 1
+        rows.append(row)
+    return templates.TemplateResponse("insurance_reconcile.html", _ctx(
+        request, user, rows=rows, gaps=gaps, unlinked=unlinked, window=window,
+        total=len(rows), lightspeed_on=config.lightspeed_enabled(),
+        flash=request.session.pop("insurance_flash", None)))
 
 
 @app.get("/insurance/settings", response_class=HTMLResponse)

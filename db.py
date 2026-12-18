@@ -2345,6 +2345,42 @@ def list_patient_purchases(patient_id: int, limit: int = 50) -> list[dict]:
     return sales
 
 
+# Words in a product name/SKU that mark a line as compression garments. Edit to
+# match how the clinic names them in Lightspeed.
+_COMPRESSION_KEYWORDS = ("compression", "stocking", "sigvaris", "bauerfeind",
+                         "venotrain", "juzo", "mediven", "jobst")
+
+
+def _compression_clause(alias: str = "l") -> tuple[str, list]:
+    parts, params = [], []
+    for k in _COMPRESSION_KEYWORDS:
+        parts.append(f"lower({alias}.product_name) LIKE ? OR lower({alias}.sku) LIKE ?")
+        params += [f"%{k}%", f"%{k}%"]
+    return "(" + " OR ".join(parts) + ")", params
+
+
+def list_compression_sales(limit: int = 3000, matched_only: bool = False) -> list[dict]:
+    """Lightspeed sales that include a compression-garment line item."""
+    clause, params = _compression_clause("l")
+    where = clause + (" AND s.patient_id IS NOT NULL" if matched_only else "")
+    sql = ("SELECT DISTINCT s.id, s.patient_id, s.ls_customer_id, s.sale_date, "
+           "s.invoice_number, s.total_price FROM lightspeed_sales s "
+           "JOIN lightspeed_sale_lines l ON l.sale_id = s.id "
+           f"WHERE {where} ORDER BY (s.sale_date IS NULL), s.sale_date DESC, s.id DESC LIMIT ?")
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params + [limit])]
+
+
+def compression_last_purchase_by_patient() -> list[dict]:
+    """Per matched patient: their most recent compression purchase + order count."""
+    clause, params = _compression_clause("l")
+    sql = ("SELECT s.patient_id, MAX(s.sale_date) last_date, COUNT(DISTINCT s.id) orders "
+           "FROM lightspeed_sales s JOIN lightspeed_sale_lines l ON l.sale_id = s.id "
+           f"WHERE {clause} AND s.patient_id IS NOT NULL GROUP BY s.patient_id")
+    with _connect() as conn:
+        return [dict(r) for r in conn.execute(sql, params)]
+
+
 def patient_purchase_summary(patient_id: int) -> dict:
     """Totals for a patient's Lightspeed purchases: count, lifetime spend, last date."""
     with _connect() as conn:

@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Replacement recall · Valley Medical{% endblock %}
+{% block nav %}patients{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Replacement recall</h1>
+    <a class="btn ghost" href="/patients">‹ Patients</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">Patients whose most recent compression-stocking purchase was
+    <b>{{ months }}+ months</b> ago — likely due for new garments. Oldest first.</p>
+
+  {% if not lightspeed_on %}
+  <div class="banner" style="background:#fff7ed;border-color:#fed7aa;color:#9a3412">Lightspeed isn't connected, so there's no purchase history to build a recall list from yet.</div>
+  {% endif %}
+
+  <form method="get" action="/patients/recall" style="margin:0 0 1rem;display:flex;gap:.5rem;align-items:center">
+    <label class="muted" style="font-size:.85rem">Last purchase older than
+      <input type="number" name="months" value="{{ months }}" min="1" max="60" style="width:66px;padding:.4rem .5rem;border:1px solid var(--line);border-radius:7px"> months</label>
+    <button class="btn ghost" type="submit">Apply</button>
+  </form>
+
+  {% if rows %}
+  <div class="card" style="padding:0;overflow:auto">
+    <table class="rc-table">
+      <thead><tr><th>Patient</th><th>Last purchase</th><th>Ago</th><th>Orders</th><th>Contact</th></tr></thead>
+      <tbody>
+      {% for r in rows %}
+      <tr>
+        <td><a href="/patients/{{ r.patient.id }}#purchases">{{ (r.patient.last_name ~ ', ' ~ r.patient.first_name)|trim(', ') or ('Patient #' ~ r.patient.id) }}</a></td>
+        <td class="nowrap">{{ r.last_date }}</td>
+        <td class="nowrap">{% if r.months_since %}{{ r.months_since }} mo{% else %}—{% endif %}</td>
+        <td>{{ r.orders }}</td>
+        <td class="muted">{{ r.patient.phone or '' }}{% if r.patient.phone and r.patient.email %} · {% endif %}{{ r.patient.email or '' }}</td>
+      </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="muted" style="font-size:.82rem;margin:.6rem 0 0">{{ rows|length }} patient{{ 's' if rows|length != 1 }} due.</p>
+  {% elif lightspeed_on %}
+  <p class="muted" style="margin:1rem 0">No one is due right now — no compression purchases older than {{ months }} months.</p>
+  {% endif %}
+
+  <style>
+    .rc-table{ border-collapse:collapse; width:100%; font-size:.9rem; min-width:620px; }
+    .rc-table th{ text-align:left; padding:.55rem .6rem; background:#f3f5ef; color:#5E6B51; font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; }
+    .rc-table td{ padding:.45rem .6rem; border-top:1px solid #eef1ea; }
+    .rc-table .nowrap{ white-space:nowrap; }
+  </style>
+{% endblock %}
