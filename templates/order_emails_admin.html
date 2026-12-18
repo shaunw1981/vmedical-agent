@@ -37,9 +37,25 @@
   </div>
 
   <div class="card" style="max-width:720px">
+    <h2 style="font-size:1rem;margin:0 0 .5rem;color:#5E6B51">Clinic logo</h2>
+    <p class="muted" style="font-size:.85rem;margin:0 0 .6rem">Shown in the email header. PNG, JPG, WEBP, GIF or SVG (max 3 MB).</p>
+    {% if has_logo %}
+    <div style="display:flex;align-items:center;gap:1rem;flex-wrap:wrap;margin-bottom:.6rem">
+      <img src="/brand/logo?v={{ range(100000)|random }}" alt="Current logo" style="max-height:60px;border:1px solid var(--line);border-radius:8px;padding:6px;background:#fff">
+      <form method="post" action="/admin/order-emails/logo/delete"><button class="btn ghost" type="submit">Remove logo</button></form>
+    </div>
+    {% endif %}
+    <form method="post" action="/admin/order-emails/logo" enctype="multipart/form-data" style="display:flex;gap:.5rem;flex-wrap:wrap;align-items:center">
+      <input type="file" name="logo" accept="image/*" required>
+      <button class="btn" type="submit">{{ 'Replace logo' if has_logo else 'Upload logo' }}</button>
+    </form>
+  </div>
+
+  <div class="card" style="max-width:720px">
     <h2 style="font-size:1rem;margin:0 0 .5rem;color:#5E6B51">Preview</h2>
     <div style="border:1px solid var(--line);border-radius:10px;overflow:hidden">
-      <div style="border-bottom:3px solid #7c8a73;padding:14px;text-align:center;font-weight:700;color:#5E6B51">{{ clinic }}</div>
+      <div style="border-bottom:3px solid #7c8a73;padding:14px;text-align:center;font-weight:700;color:#5E6B51">
+        {% if logo_url %}<img src="{{ logo_url }}?v={{ range(100000)|random }}" alt="{{ clinic }}" style="max-height:52px">{% else %}{{ clinic }}{% endif %}</div>
       <div style="padding:18px;white-space:pre-wrap;font-size:.95rem">{{ body|replace('{{first_name}}','Marion')|replace('{{patient_name}}','Marion Dowling')|replace('{{location}}','Kentville')|replace('{{clinic}}',clinic) }}</div>
     </div>
     <p class="muted" style="font-size:.78rem;margin:.4rem 0 0">Approximate — the real email uses the clinic logo if one is set.</p>

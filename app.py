@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.85.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.86.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -237,6 +237,7 @@ def order_emails_admin(request: Request):
     return templates.TemplateResponse("order_emails_admin.html", _ctx(
         request, user, subject=subj, body=body, email_on=mailer.enabled(),
         my_email=user.get("email", ""), clinic=config.CLINIC_NAME,
+        logo_url=_brand_logo_url(), has_logo=bool(db.get_setting("brand_logo_file")),
         flash=request.session.pop("order_email_flash", None)))
 
 
@@ -249,6 +250,74 @@ def order_emails_save(request: Request, subject: str = Form(""), body: str = For
     db.set_setting("order_pickup_body", body or DEFAULT_PICKUP_BODY)
     request.session["order_email_flash"] = {"ok": True, "msg": "Pickup email template saved."}
     return RedirectResponse("/admin/order-emails", status_code=303)
+
+
+_LOGO_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+               ".webp": "image/webp", ".gif": "image/gif", ".svg": "image/svg+xml"}
+
+
+@app.post("/admin/order-emails/logo")
+async def order_emails_logo(request: Request, logo: UploadFile = File(None)):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    import os as _os
+    if not logo or not logo.filename:
+        request.session["order_email_flash"] = {"ok": False, "msg": "Choose an image file."}
+        return RedirectResponse("/admin/order-emails", status_code=303)
+    ext = _os.path.splitext(logo.filename)[1].lower()
+    if ext not in _LOGO_TYPES:
+        request.session["order_email_flash"] = {"ok": False, "msg": "Use a PNG, JPG, WEBP, GIF or SVG."}
+        return RedirectResponse("/admin/order-emails", status_code=303)
+    data = await logo.read()
+    if len(data) > 3_000_000:
+        request.session["order_email_flash"] = {"ok": False, "msg": "Logo too large (max 3 MB)."}
+        return RedirectResponse("/admin/order-emails", status_code=303)
+    dest = photos_svc.root() / "brand"
+    dest.mkdir(parents=True, exist_ok=True)
+    # one canonical file per extension; record which one is current
+    for old in dest.glob("logo.*"):
+        try:
+            old.unlink()
+        except Exception:  # noqa: BLE001
+            pass
+    (dest / f"logo{ext}").write_bytes(data)
+    db.set_setting("brand_logo_file", f"brand/logo{ext}")
+    request.session["order_email_flash"] = {"ok": True, "msg": "Logo uploaded."}
+    return RedirectResponse("/admin/order-emails", status_code=303)
+
+
+@app.post("/admin/order-emails/logo/delete")
+def order_emails_logo_delete(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    rel = db.get_setting("brand_logo_file")
+    if rel:
+        try:
+            photos_svc.abs_path(rel).unlink()
+        except Exception:  # noqa: BLE001
+            pass
+    db.set_setting("brand_logo_file", "")
+    request.session["order_email_flash"] = {"ok": True, "msg": "Logo removed."}
+    return RedirectResponse("/admin/order-emails", status_code=303)
+
+
+@app.get("/brand/logo")
+def brand_logo(request: Request):
+    """Public (unauthenticated) clinic logo, so email clients can load it."""
+    rel = db.get_setting("brand_logo_file")
+    if not rel:
+        return JSONResponse({"error": "no logo"}, status_code=404)
+    try:
+        path = photos_svc.abs_path(rel)
+    except Exception:  # noqa: BLE001
+        return JSONResponse({"error": "bad path"}, status_code=400)
+    if not path.exists():
+        return JSONResponse({"error": "not found"}, status_code=404)
+    media = _LOGO_TYPES.get(path.suffix.lower(), "application/octet-stream")
+    return FileResponse(str(path), media_type=media,
+                        headers={"Cache-Control": "public, max-age=3600"})
 
 
 @app.post("/admin/order-emails/test")
@@ -3412,11 +3481,20 @@ def _fill_order_tokens(text: str, patient: dict, order: dict) -> str:
     return text
 
 
+def _brand_logo_url() -> str:
+    """Public URL of the clinic logo for emails: an uploaded one (served at
+    /brand/logo) if present, else the configured BRAND_LOGO_URL."""
+    if db.get_setting("brand_logo_file") and config.BASE_URL:
+        return config.BASE_URL.rstrip("/") + "/brand/logo"
+    return config.BRAND_LOGO_URL
+
+
 def _brand_email_html(body_text: str) -> str:
     import html as _h
     inner = _h.escape(body_text).replace("\n", "<br>")
-    if config.BRAND_LOGO_URL:
-        head = f'<img src="{config.BRAND_LOGO_URL}" alt="{_h.escape(config.CLINIC_NAME)}" style="max-height:52px">'
+    logo = _brand_logo_url()
+    if logo:
+        head = f'<img src="{logo}" alt="{_h.escape(config.CLINIC_NAME)}" style="max-height:60px">'
     else:
         head = f'<div style="font-size:20px;font-weight:700;color:#5E6B51">{_h.escape(config.CLINIC_NAME)}</div>'
     return (
