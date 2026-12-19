@@ -423,6 +423,7 @@ DEFAULT_ROLE = "team_member"
 #   view_surveys      - see the anonymous patient-satisfaction survey results
 #   manage_patients   - add/search/edit the local patient directory + GHL import
 #   manage_photos     - capture/view patient progress photos + manage positions
+#   view_reports      - see the Lightspeed POS reporting dashboard
 ROLE_CAPABILITIES = {
     "super_admin": {
         "view_messages",
@@ -435,6 +436,7 @@ ROLE_CAPABILITIES = {
         "view_clients",
         "manage_patients",
         "manage_photos",
+        "view_reports",
         "use_charlie",
         "view_meetings",
         "manage_meetings",
@@ -454,6 +456,7 @@ ROLE_CAPABILITIES = {
         "view_clients",
         "manage_patients",
         "manage_photos",
+        "view_reports",
         "use_charlie",
         "view_meetings",
         "manage_meetings",
@@ -481,6 +484,52 @@ ROLE_CAPABILITIES = {
 }
 
 
+# Menu/feature capabilities admins can turn on or off per role on the
+# Permissions page, in display order. (role × capability matrix). Dangerous
+# account controls (manage_users, manage_settings) are intentionally omitted so
+# admins can't lock the team — or themselves — out of administration.
+FEATURE_CAPABILITIES = [
+    ("use_inbox",        "Incoming Texts"),
+    ("view_messages",    "Voice Messages"),
+    ("manage_patients",  "Patient Records · Insurance · Orders"),
+    ("view_reports",     "POS Reports"),
+    ("manage_photos",    "Progress Photos"),
+    ("view_reminders",   "Reminders"),
+    ("use_calendar",     "Calendar"),
+    ("view_social",      "Social"),
+    ("use_content",      "Content"),
+    ("manage_knowledge", "Knowledge"),
+    ("view_surveys",     "Surveys"),
+    ("view_meetings",    "Meetings"),
+    ("use_charlie",      "Ask Charlie"),
+]
+
+# Capabilities a super admin can never lose, whatever the overrides say — this
+# keeps at least one role able to reach the Permissions page and user admin.
+_PROTECTED = {("super_admin", "manage_settings"), ("super_admin", "manage_users")}
+
+# Admin-set overrides, loaded from the database at startup via load_overrides().
+# Keyed by (role, capability) -> bool. Empty until loaded.
+_CAP_OVERRIDES: dict = {}
+
+
+def load_overrides(mapping) -> None:
+    """Install per-role capability overrides (from db.get_capability_overrides())."""
+    global _CAP_OVERRIDES
+    _CAP_OVERRIDES = {(r, c): bool(a) for (r, c), a in dict(mapping).items()}
+
+
+def default_can(role: str, capability: str) -> bool:
+    """The built-in default (ignores admin overrides)."""
+    return capability in ROLE_CAPABILITIES.get(role, set())
+
+
 def can(role: str, capability: str) -> bool:
-    """True if the given role is allowed to do the given thing."""
+    """True if the given role is allowed to do the given thing, honouring any
+    admin override, but never dropping a super admin's protected capabilities."""
+    if (role, capability) in _PROTECTED:
+        return True
+    ov = _CAP_OVERRIDES.get((role, capability))
+    if ov is not None:
+        return ov
     return capability in ROLE_CAPABILITIES.get(role, set())

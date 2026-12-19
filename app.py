@@ -57,7 +57,7 @@ import wordpress
 BASE_DIR = Path(__file__).parent
 STATIC_DIR = BASE_DIR / "static"
 
-app = FastAPI(title="vmedical-agent dashboard", version="4.88.0")
+app = FastAPI(title="vmedical-agent dashboard", version="4.89.0")
 # Allow the Chrome extension (chrome-extension://<id>) to call the JSON API.
 # Only extension origins get CORS; browser session routes are unaffected.
 app.add_middleware(
@@ -117,6 +117,7 @@ def offline(request: Request):
 @app.on_event("startup")
 def _startup() -> None:
     db.init_db()
+    config.load_overrides(db.get_capability_overrides())   # admin menu permissions
     email_monitor.start_background()
     reminders.start_scheduler()   # delivers due appointment reminders in the background
 
@@ -182,6 +183,46 @@ def settings_hub(request: Request):
     return templates.TemplateResponse(
         "settings.html", _ctx(request, user, app_version=app.version,
                               lightspeed_on=config.lightspeed_enabled()))
+
+
+@app.get("/admin/permissions", response_class=HTMLResponse)
+def permissions_admin(request: Request):
+    """Admin-only matrix to set which menu items / features each role can use."""
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    roles = [(r, config.ROLE_LABELS[r]) for r in config.ROLES]
+    matrix = []
+    for cap, label in config.FEATURE_CAPABILITIES:
+        cells = []
+        for role, _ in roles:
+            cells.append({"role": role, "on": config.can(role, cap),
+                          "locked": (role, cap) in config._PROTECTED})
+        matrix.append({"cap": cap, "label": label, "cells": cells})
+    return templates.TemplateResponse("permissions_admin.html", _ctx(
+        request, user, roles=roles, matrix=matrix,
+        flash=request.session.pop("perm_flash", None)))
+
+
+@app.post("/admin/permissions")
+async def permissions_save(request: Request):
+    user, resp = _guard(request, "manage_settings")
+    if resp:
+        return resp
+    form = await request.form()
+    caps = [c for c, _ in config.FEATURE_CAPABILITIES]
+    overrides = []
+    for role in config.ROLES:
+        for cap in caps:
+            if (role, cap) in config._PROTECTED:
+                continue
+            desired = form.get(f"cap_{role}_{cap}") is not None
+            if desired != config.default_can(role, cap):
+                overrides.append((role, cap, desired))
+    db.set_capability_overrides(overrides)
+    config.load_overrides(db.get_capability_overrides())
+    request.session["perm_flash"] = "Menu permissions saved."
+    return RedirectResponse("/admin/permissions", status_code=303)
 
 
 @app.get("/admin/announcements", response_class=HTMLResponse)
@@ -3002,9 +3043,11 @@ def patient_detail(request: Request, patient_id: int):
                   for p in db.list_photo_positions(active_only=False)}
     pos_positions = sorted({ph.get("position_name") or "Other" for ph in photos_rows},
                            key=lambda n: (_pos_order.get(n, 999), n))
+    def _photo_day(ph: dict) -> str:
+        return (ph.get("taken_on") or (ph.get("created_at") or "")[:10] or "")[:10]
     _grid: dict = {}
     for ph in photos_rows:
-        day = (ph.get("created_at") or "")[:10]
+        day = _photo_day(ph)
         _grid.setdefault(day, {}).setdefault(ph.get("position_name") or "Other", []).append(ph)
     # Newest visit at the top; within a cell, oldest → newest.
     photo_rows = []
@@ -3012,7 +3055,7 @@ def patient_detail(request: Request, patient_id: int):
         cells = []
         for pos in pos_positions:
             shots = sorted(_grid[day].get(pos, []),
-                           key=lambda p: (p.get("created_at") or "", p.get("id") or 0))
+                           key=lambda p: (_photo_day(p), p.get("id") or 0))
             cells.append(shots)
         photo_rows.append({"date": day, "cells": cells})
 
@@ -4128,7 +4171,7 @@ def _delta(cur, prev):
 def reports_pos(request: Request, range: str = "this_month", window: int = 45):
     """Lightspeed POS reporting: revenue, orders, AOV, compression units, buyer
     mix, claim-capture rate, a 12-month revenue trend and top products."""
-    user, resp = _guard(request, "manage_patients")
+    user, resp = _guard(request, "view_reports")
     if resp:
         return resp
     presets = [("this_month", "This month"), ("last_month", "Last month"),
@@ -4311,6 +4354,7 @@ def photos_capture(request: Request, patient_id: int = 0):
         "photos_capture.html",
         _ctx(request, user, positions=db.list_photo_positions(active_only=True),
              procedures=db.list_photo_procedures(active_only=True),
+             today=date.today().isoformat(),
              preset_patient=({"id": preset["id"], "label": _patient_label(preset)} if preset else None)),
     )
 
@@ -4318,7 +4362,7 @@ def photos_capture(request: Request, patient_id: int = 0):
 @app.post("/photos/upload")
 async def photos_upload(request: Request, patient_id: int = Form(...),
                         position_id: int = Form(...), image: UploadFile = File(...),
-                        procedure: str = Form("")):
+                        procedure: str = Form(""), taken_on: str = Form("")):
     user, resp = _guard(request, "manage_photos")
     if resp:
         return JSONResponse({"error": "unauthorized"}, status_code=401)
@@ -4335,11 +4379,17 @@ async def photos_upload(request: Request, patient_id: int = Form(...),
                                 prev_std_rel=(prev["std_path"] if prev else None))
     except Exception as exc:  # noqa: BLE001
         return JSONResponse({"error": f"Couldn't process the image: {exc}"}, status_code=500)
+    taken_on = (taken_on or "").strip()
+    try:
+        if taken_on:
+            date.fromisoformat(taken_on)
+    except ValueError:
+        taken_on = ""
     photo_id = db.add_patient_photo(
         patient_id, position_id, position["name"], meta["orig_path"], meta["std_path"],
         meta["thumb_path"], meta["width"], meta["height"], meta["framing_score"],
         meta["framing_note"], user["email"], content_hash=meta.get("content_hash", ""),
-        procedure=(procedure or "").strip())
+        procedure=(procedure or "").strip(), taken_on=taken_on)
     return {
         "ok": True, "photo_id": photo_id,
         "framing_score": meta["framing_score"], "framing_note": meta["framing_note"],
@@ -4456,6 +4506,23 @@ def photos_orig(request: Request, photo_id: int):
     if not ph:
         return JSONResponse({"error": "not found"}, status_code=404)
     return _photo_file_response(ph["orig_path"] or ph["std_path"], download_name=f"photo-{photo_id}.jpg")
+
+
+@app.post("/photos/{photo_id}/date")
+async def photos_set_date(request: Request, photo_id: int):
+    """Edit the date a photo was taken, from the patient record."""
+    user, resp = _guard(request, "manage_photos")
+    if resp:
+        return resp
+    ph = db.get_patient_photo(photo_id)
+    if ph:
+        form = await request.form()
+        if db.update_patient_photo_date(photo_id, form.get("taken_on") or ""):
+            request.session["patients_flash"] = {"ok": True, "msg": "Photo date updated."}
+        else:
+            request.session["patients_flash"] = {"ok": False, "msg": "Enter a valid date."}
+    back = request.query_params.get("back") or (f"/patients/{ph['patient_id']}" if ph else "/patients")
+    return RedirectResponse(back, status_code=303)
 
 
 @app.post("/photos/{photo_id}/delete")

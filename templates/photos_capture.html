@@ -44,6 +44,9 @@
         {% for pr in procedures %}<option value="{{ pr.name }}">{{ pr.name }}</option>{% endfor %}
       </select>
       {% endif %}
+      <label for="takenOn" class="cap-step-label" style="margin-top:.7rem;display:block">Date taken</label>
+      <input type="date" id="takenOn" value="{{ today }}" max="{{ today }}">
+      <p class="muted" style="font-size:.78rem;margin:.25rem 0 0">Defaults to today. Set an earlier date when uploading photos taken before.</p>
       {% if not positions %}<p class="muted">No positions set up yet — <a href="/photos/positions">add some</a>.</p>{% endif %}
     </div>
 
@@ -109,7 +112,7 @@
     .cap-step{ padding:.7rem 0; border-top:1px solid var(--line); }
     .cap-step:first-child{ border-top:0; padding-top:0; }
     .cap-step-label{ font-size:.78rem; text-transform:uppercase; letter-spacing:.07em; font-weight:700; color:var(--muted); margin-bottom:.45rem; }
-    #patientSearch, #positionSelect, #procedureSelect{ width:100%; box-sizing:border-box; padding:.6rem .75rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; background:#fff; color:inherit; }
+    #patientSearch, #positionSelect, #procedureSelect, #takenOn{ width:100%; box-sizing:border-box; padding:.6rem .75rem; border:1px solid var(--line); border-radius:8px; font-size:1rem; background:#fff; color:inherit; }
     .cap-results{ border:1px solid var(--line); border-radius:8px; margin-top:.3rem; overflow:hidden; }
     .cap-results button{ display:block; width:100%; text-align:left; background:#fff; border:0; border-top:1px solid var(--line); padding:.6rem .7rem; cursor:pointer; font-size:.95rem; }
     .cap-results button:first-child{ border-top:0; }
@@ -383,6 +386,8 @@
         fd.append("position_id", p.id);
         var pr = document.getElementById("procedureSelect");
         if(pr && pr.value){ fd.append("procedure", pr.value); }
+        var td = document.getElementById("takenOn");
+        if(td && td.value){ fd.append("taken_on", td.value); }
       }
       fd.append("image", blob, "capture.jpg");
       fetch(headshot ? "/photos/headshot" : "/photos/upload", { method:"POST", body: fd })

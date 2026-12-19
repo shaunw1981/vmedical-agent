@@ -537,11 +537,12 @@
               {% set posname = photo_positions[col] %}
               <td>
                 {% for ph in cell %}
+                {% set phdate = ph.taken_on or ph.created_at[:10] %}
                 <figure class="ph-card" data-proc="{{ ph.procedure or '' }}">
                   <a class="lb-link" href="/photos/file/{{ ph.id }}"
                      data-full="/photos/file/{{ ph.id }}" data-col="{{ col }}"
-                     data-pos="{{ posname }}" data-date="{{ ph.created_at[:10] }}">
-                    <img src="/photos/thumb/{{ ph.id }}" alt="{{ posname }} on {{ ph.created_at[:10] }}" loading="lazy">
+                     data-pos="{{ posname }}" data-date="{{ phdate }}">
+                    <img src="/photos/thumb/{{ ph.id }}" alt="{{ posname }} on {{ phdate }}" loading="lazy">
                   </a>
                   {% if ph.procedure %}<span class="ph-proc" title="Procedure">{{ ph.procedure }}</span>{% endif %}
                   {% if ph.framing_score is not none %}
@@ -549,11 +550,22 @@
                           title="{{ ph.framing_note }}">{{ ph.framing_score }}%</span>
                   {% endif %}
                   <div class="ph-actions">
+                    {% if can_photos %}
+                    <details class="ph-datebox">
+                      <summary title="Edit date">📅</summary>
+                      <form method="post" action="/photos/{{ ph.id }}/date?back=/patients/{{ patient.id }}">
+                        <input type="date" name="taken_on" value="{{ phdate }}" required>
+                        <button type="submit" title="Save date">Save</button>
+                      </form>
+                    </details>
+                    {% endif %}
                     <a href="/photos/orig/{{ ph.id }}" title="Download original">⬇</a>
+                    {% if can_photos %}
                     <form method="post" action="/photos/{{ ph.id }}/delete?back=/patients/{{ patient.id }}"
                           onsubmit="return confirm('Delete this photo permanently?')">
                       <button type="submit" title="Delete">🗑</button>
                     </form>
+                    {% endif %}
                   </div>
                 </figure>
                 {% else %}
@@ -642,6 +654,15 @@
     .ph-actions{ display:flex; gap:.6rem; align-items:center; justify-content:center; margin-top:.2rem; }
     .ph-actions a, .ph-actions button{ background:none; border:0; cursor:pointer; font-size:.9rem; text-decoration:none; color:var(--muted); padding:0; }
     .ph-actions form{ display:inline; }
+    .ph-datebox{ position:relative; display:inline; }
+    .ph-datebox > summary{ list-style:none; cursor:pointer; font-size:.9rem; color:var(--muted); }
+    .ph-datebox > summary::-webkit-details-marker{ display:none; }
+    .ph-datebox[open] > summary{ color:#5E6B51; }
+    .ph-datebox form{ position:absolute; z-index:20; bottom:1.6rem; left:50%; transform:translateX(-50%);
+      background:#fff; border:1px solid var(--line); border-radius:9px; padding:.5rem; box-shadow:0 6px 18px rgba(0,0,0,.14);
+      display:flex; gap:.35rem; align-items:center; }
+    .ph-datebox form input[type=date]{ font-size:.82rem; padding:.25rem .3rem; border:1px solid var(--line); border-radius:6px; }
+    .ph-datebox form button{ background:#5E6B51; color:#fff; border:0; border-radius:6px; padding:.3rem .5rem; font-size:.78rem; font-weight:700; cursor:pointer; }
     .ph-proc{ position:absolute; left:5px; bottom:34px; max-width:102px; font-size:.64rem; font-weight:700;
       background:rgba(94,107,81,.92); color:#fff; padding:.08rem .34rem; border-radius:5px; white-space:nowrap;
       overflow:hidden; text-overflow:ellipsis; }

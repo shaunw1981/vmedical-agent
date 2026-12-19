@@ -45,12 +45,11 @@
     {% if can(user.role, 'manage_photos') %}
     <a class="nav-link {{ 'active' if nav_current == 'photos' }}" href="/photos">Progress Photos</a>
     {% endif %}
-    {% if can(user.role, 'view_reminders') %}
-    <a class="nav-link {{ 'active' if nav_current == 'reminders' }}" href="/reminders">Reminders</a>
-    {% endif %}
     {% if can(user.role, 'manage_patients') %}
     <a class="nav-link {{ 'active' if nav_current == 'insurance' }}" href="/insurance">Insurance</a>
     <a class="nav-link {{ 'active' if nav_current == 'orders' }}" href="/orders">Orders</a>
+    {% endif %}
+    {% if can(user.role, 'view_reports') %}
     <a class="nav-link {{ 'active' if nav_current == 'reports' }}" href="/reports">Reports</a>
     {% endif %}
     {% if can(user.role, 'use_calendar') %}
@@ -80,8 +79,14 @@
 
   <nav class="nav-group">
     <div class="nav-heading">Admin</div>
+    {% if can(user.role, 'view_reminders') %}
+    <a class="nav-link {{ 'active' if nav_current == 'reminders' }}" href="/reminders">Reminders</a>
+    {% endif %}
     {% if can(user.role, 'manage_users') %}
     <a class="nav-link {{ 'active' if nav_current == 'team' }}" href="/admin/users">Team</a>
+    {% endif %}
+    {% if can(user.role, 'manage_settings') %}
+    <a class="nav-link {{ 'active' if nav_current == 'permissions' }}" href="/admin/permissions">Menu Permissions</a>
     {% endif %}
     {% if user %}
     <a class="nav-link {{ 'active' if nav_current == 'settings' }}" href="/settings">Settings</a>

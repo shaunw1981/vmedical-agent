@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Menu Permissions · Valley Medical{% endblock %}
+{% block nav %}permissions{% endblock %}
+{% block content %}
+  <div class="page-head" style="display:flex;justify-content:space-between;align-items:center;gap:1rem;flex-wrap:wrap">
+    <h1 style="margin:0">Menu Permissions</h1>
+    <a class="btn ghost" href="/settings">‹ Settings</a>
+  </div>
+  <p class="muted" style="margin:.1rem 0 1rem">Choose which menu items and features each role can use. Changes take effect
+    the next time each person loads a page. Super Admin keeps full access to user and system administration.</p>
+
+  {% if flash %}<div class="banner" style="background:#eef6ea;border-color:#cde8c6;color:#2f6b36">{{ flash }}</div>{% endif %}
+
+  <form method="post" action="/admin/permissions">
+    <div class="card" style="padding:0;overflow:auto">
+      <table class="pm-table">
+        <thead>
+          <tr>
+            <th class="pm-feature">Menu / feature</th>
+            {% for role, label in roles %}<th>{{ label }}</th>{% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in matrix %}
+          <tr>
+            <td class="pm-feature">{{ row.label }}</td>
+            {% for cell in row.cells %}
+            <td>
+              <label class="pm-check">
+                <input type="checkbox" name="cap_{{ cell.role }}_{{ row.cap }}"
+                       {{ 'checked' if cell.on }} {{ 'disabled' if cell.locked }}>
+                {% if cell.locked %}<span class="pm-lock" title="Always on for this role">🔒</span>{% endif %}
+              </label>
+            </td>
+            {% endfor %}
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div style="margin-top:1rem;display:flex;gap:.6rem;align-items:center">
+      <button class="btn" type="submit" style="background:#5E6B51">Save permissions</button>
+      <a class="btn ghost" href="/settings">Cancel</a>
+    </div>
+  </form>
+
+  <style>
+    .pm-table{ border-collapse:collapse; width:100%; font-size:.92rem; min-width:460px; }
+    .pm-table th{ text-align:center; padding:.6rem .7rem; background:#f3f5ef; color:#5E6B51;
+      font-size:.74rem; text-transform:uppercase; letter-spacing:.03em; }
+    .pm-table th.pm-feature, .pm-table td.pm-feature{ text-align:left; }
+    .pm-table td{ padding:.5rem .7rem; border-top:1px solid #eef1ea; text-align:center; }
+    .pm-table td.pm-feature{ font-weight:600; color:#3c4636; }
+    .pm-check{ display:inline-flex; align-items:center; gap:.25rem; }
+    .pm-check input{ width:20px; height:20px; accent-color:#5E6B51; cursor:pointer; }
+    .pm-check input:disabled{ cursor:not-allowed; }
+    .pm-lock{ font-size:.7rem; }
+  </style>
+{% endblock %}

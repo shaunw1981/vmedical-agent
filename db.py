@@ -660,8 +660,25 @@ def init_db() -> None:
             conn.execute("ALTER TABLE patient_photos ADD COLUMN content_hash TEXT")
         if photo_cols and "procedure" not in photo_cols:
             conn.execute("ALTER TABLE patient_photos ADD COLUMN procedure TEXT")
+        if photo_cols and "taken_on" not in photo_cols:
+            # The date the photo was taken (YYYY-MM-DD), editable by staff. For
+            # existing rows, seed it from created_at's date so the timeline is
+            # unchanged until someone edits it.
+            conn.execute("ALTER TABLE patient_photos ADD COLUMN taken_on TEXT")
+            conn.execute("UPDATE patient_photos SET taken_on = substr(created_at, 1, 10) "
+                         "WHERE taken_on IS NULL OR taken_on = ''")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_photos_patient_hash "
                      "ON patient_photos (patient_id, content_hash)")
+        # Per-role capability overrides, set by admins on the Permissions page.
+        # Only rows that DIFFER from the code defaults are stored; everything else
+        # falls back to config.ROLE_CAPABILITIES.
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS capability_overrides ("
+            "  role       TEXT NOT NULL,"
+            "  capability TEXT NOT NULL,"
+            "  allowed    INTEGER NOT NULL,"
+            "  updated_at TEXT,"
+            "  PRIMARY KEY (role, capability))")
         # Seed the procedure categories once, from the archive's service folders.
         if not conn.execute("SELECT COUNT(*) FROM photo_procedures").fetchone()[0]:
             procs = ["DS", "EVLT & UGF", "Sclero", "IPL", "ZO", "VISIA", "Refirme",
@@ -1729,24 +1746,46 @@ def delete_photo_position(position_id: int) -> None:
 
 
 # --- Patient progress photos -------------------------------------------------
+def get_capability_overrides() -> dict:
+    """Admin-set per-role capability overrides as {(role, capability): bool}."""
+    with _connect() as conn:
+        return {(r["role"], r["capability"]): bool(r["allowed"])
+                for r in conn.execute("SELECT role, capability, allowed FROM capability_overrides")}
+
+
+def set_capability_overrides(items) -> None:
+    """Replace the whole override set. `items` is an iterable of
+    (role, capability, allowed:bool). Pass only rows that differ from defaults."""
+    now = datetime.now().isoformat(timespec="seconds")
+    with _connect() as conn:
+        conn.execute("DELETE FROM capability_overrides")
+        conn.executemany(
+            "INSERT INTO capability_overrides (role, capability, allowed, updated_at) "
+            "VALUES (?,?,?,?)",
+            [(role, cap, 1 if allowed else 0, now) for role, cap, allowed in items])
+
+
 def add_patient_photo(patient_id: int, position_id: Optional[int], position_name: str,
                       orig_path: str, std_path: str, thumb_path: str,
                       width: int, height: int, framing_score: Optional[int],
                       framing_note: str, taken_by: str,
                       created_at: str = "", source: str = "capture",
-                      content_hash: str = "", procedure: str = "") -> int:
+                      content_hash: str = "", procedure: str = "",
+                      taken_on: str = "") -> int:
     # created_at carries the real capture date for imported photos (so the
     # timeline and "most recent = baseline" reflect when the shot was taken,
     # not when it was imported). Defaults to now for in-app captures.
     created_at = (created_at or "").strip() or datetime.now().isoformat(timespec="seconds")
+    taken_on = (taken_on or "").strip() or created_at[:10]
     with _connect() as conn:
         cur = conn.execute(
             "INSERT INTO patient_photos (created_at, patient_id, position_id, position_name, "
             "orig_path, std_path, thumb_path, width, height, framing_score, framing_note, "
-            "taken_by, source, content_hash, procedure) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            "taken_by, source, content_hash, procedure, taken_on) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (created_at, patient_id, position_id, position_name,
              orig_path, std_path, thumb_path, width, height, framing_score, framing_note,
-             taken_by, source or "capture", content_hash or None, (procedure or "").strip() or None),
+             taken_by, source or "capture", content_hash or None, (procedure or "").strip() or None,
+             taken_on),
         )
         return int(cur.lastrowid)
 
@@ -1865,13 +1904,18 @@ def get_patient_photo(photo_id: int) -> Optional[dict]:
         return dict(row) if row else None
 
 
+def _photo_date_expr() -> str:
+    """Effective photo date for sorting: taken_on, else the created_at date."""
+    return "COALESCE(NULLIF(taken_on, ''), substr(created_at, 1, 10))"
+
+
 def list_patient_photos(patient_id: int, position_id: Optional[int] = None) -> list[dict]:
     query = "SELECT * FROM patient_photos WHERE patient_id = ?"
     params: tuple = (patient_id,)
     if position_id is not None:
         query += " AND position_id = ?"
         params = (patient_id, position_id)
-    query += " ORDER BY id DESC"
+    query += f" ORDER BY {_photo_date_expr()} DESC, id DESC"
     with _connect() as conn:
         return [dict(r) for r in conn.execute(query, params).fetchall()]
 
@@ -1880,8 +1924,20 @@ def latest_patient_photo(patient_id: int, position_id: int) -> Optional[dict]:
     with _connect() as conn:
         row = conn.execute(
             "SELECT * FROM patient_photos WHERE patient_id = ? AND position_id = ? "
-            "ORDER BY id DESC LIMIT 1", (patient_id, position_id)).fetchone()
+            f"ORDER BY {_photo_date_expr()} DESC, id DESC LIMIT 1", (patient_id, position_id)).fetchone()
         return dict(row) if row else None
+
+
+def update_patient_photo_date(photo_id: int, taken_on: str) -> bool:
+    """Set a photo's taken-on date (YYYY-MM-DD). Returns False if invalid."""
+    taken_on = (taken_on or "").strip()
+    try:
+        date.fromisoformat(taken_on)
+    except ValueError:
+        return False
+    with _connect() as conn:
+        conn.execute("UPDATE patient_photos SET taken_on = ? WHERE id = ?", (taken_on, photo_id))
+    return True
 
 
 def delete_patient_photo(photo_id: int) -> None:
